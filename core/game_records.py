@@ -59,6 +59,26 @@ def _clean_flash(raw: Any) -> dict[str, dict[str, dict[str, int]]]:
     return out
 
 
+def _clean_wordle_daily(raw: Any) -> dict[str, dict[str, dict[str, Any]]]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    for date_key, users in raw.items():
+        if not isinstance(users, dict):
+            continue
+        cleaned = {}
+        for user_id, entry in users.items():
+            if isinstance(entry, dict):
+                cleaned[str(user_id)] = {
+                    "guild_id": int(entry.get("guild_id") or 0),
+                    "attempts": int(entry.get("attempts") or 0),
+                    "won": bool(entry.get("won")),
+                    "winning_guess": bool(entry.get("winning_guess")),
+                }
+        out[str(date_key)] = cleaned
+    return out
+
+
 def _clean_sweeper(raw: Any) -> dict[str, dict[str, dict[str, Any]]]:
     if not isinstance(raw, dict):
         return {}
@@ -116,11 +136,12 @@ class GameRecordsStore:
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
         except Exception:
-            return {"flash": {}, "guess": {}, "sweeper": {}}
+            return {"flash": {}, "guess": {}, "sweeper": {}, "wordle_daily": {}}
         if not isinstance(raw, dict):
-            return {"flash": {}, "guess": {}, "sweeper": {}}
+            return {"flash": {}, "guess": {}, "sweeper": {}, "wordle_daily": {}}
         return {"flash": _clean_flash(raw.get("flash")), "guess": _clean_guess(raw.get("guess")),
-                "sweeper": _clean_sweeper(raw.get("sweeper"))}
+                "sweeper": _clean_sweeper(raw.get("sweeper")),
+                "wordle_daily": _clean_wordle_daily(raw.get("wordle_daily"))}
 
     def flush(self) -> None:
         """現在の記録を JSON に書き出す（tmp 経由で原子的に差し替える）。"""
@@ -211,6 +232,39 @@ class GameRecordsStore:
             entry = self._data["sweeper"].get(str(user_id), {}).get(str(difficulty))
             return dict(entry) if entry is not None else None
 
+    # ------------------------------------------------------------------ Wordle デイリー
+    @staticmethod
+    def _daily_better(new: dict, old: dict) -> bool:
+        """デイリー記録の優劣: 勝ち > 負け、同条件なら手数が少ない方。"""
+        if new["won"] != old["won"]:
+            return new["won"]
+        return new["attempts"] < old["attempts"]
+
+    def record_wordle_daily(self, user_id, guild_id, date_key: str, attempts: int, won: bool,
+                            winning_guess: bool = False) -> dict[str, Any]:
+        """その日のデイリー結果を記録する（同じ日は良い方の結果だけ残す）。"""
+        with self._lock:
+            day = self._data["wordle_daily"].setdefault(str(date_key), {})
+            new = {"guild_id": int(guild_id or 0), "attempts": int(attempts),
+                   "won": bool(won), "winning_guess": bool(winning_guess)}
+            old = day.get(str(user_id))
+            if old is None or self._daily_better(new, old):
+                day[str(user_id)] = new
+                self._dirty += 1
+                result = dict(new)
+            else:
+                result = dict(old)
+        self._maybe_flush()
+        return result
+
+    def wordle_daily_for(self, date_key: str, guild_id=None) -> list:
+        """その日の記録 [(user_id, entry), ...]（勝ち→手数少ない順）。"""
+        with self._lock:
+            day = self._data["wordle_daily"].get(str(date_key), {})
+            rows = [(int(uid), dict(e)) for uid, e in day.items()
+                    if guild_id is None or e.get("guild_id") == int(guild_id)]
+        return sorted(rows, key=lambda r: (not r[1]["won"], r[1]["attempts"], r[0]))
+
     def get_guess(self, user_id) -> dict[str, int] | None:
         with self._lock:
             entry = self._data["guess"].get(str(user_id))
@@ -282,6 +336,16 @@ def format_sweeper_line(entry: dict[str, Any], difficulty_label: str) -> str:
     if entry.get("best_updated"):
         line += " 🎉 ベストタイム更新！"
     return line
+
+
+def record_wordle_daily_safely(user_id, guild_id, date_key: str, attempts: int, won: bool,
+                               winning_guess: bool = False) -> dict[str, Any] | None:
+    """記録に失敗してもゲームを止めないためのラッパ。失敗時は None。"""
+    try:
+        return shared().record_wordle_daily(user_id, guild_id, date_key, attempts, won, winning_guess)
+    except Exception:
+        logger.debug("wordle daily record failed", exc_info=True)
+        return None
 
 
 def record_guess_safely(user_id, bet: int, won: bool, delta: int) -> dict[str, int] | None:

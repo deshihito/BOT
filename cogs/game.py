@@ -253,7 +253,7 @@ class NGModeSelect(discord.ui.Select):
         await edit_panel_v2(interaction, self.view)
 
 
-WORDLE_MODES = (("shared", "みんなで（チャンネルの全員で推理）"), ("solo", "ひとりで（始めた人だけ）"))
+WORDLE_MODES = (("shared", "みんなで（チャンネルの全員で推理）"), ("solo", "ひとりで（始めた人だけ）"), ("daily", "デイリー（今日の問題・全員同じ答え）"))
 
 
 class WordleModeSelect(discord.ui.Select):
