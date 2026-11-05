@@ -1,0 +1,26 @@
+{
+ "777:chess:101": {
+  "rating": 1516.0,
+  "wins": 1,
+  "losses": 0,
+  "draws": 0
+ },
+ "777:chess:102": {
+  "rating": 1484.0,
+  "wins": 0,
+  "losses": 1,
+  "draws": 0
+ },
+ "777:othello:101": {
+  "rating": 1516.0,
+  "wins": 1,
+  "losses": 0,
+  "draws": 0
+ },
+ "777:othello:102": {
+  "rating": 1484.0,
+  "wins": 0,
+  "losses": 1,
+  "draws": 0
+ }
+}
