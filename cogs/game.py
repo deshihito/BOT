@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import action_usage, party_ranking, usage_stats
+from core import action_usage, elo, party_ranking, usage_stats
 from core.emojis import BACK
 from core.game_guides import GAME_GUIDES, GAME_ORDER, guide_for_discord
 from core.panel_v2 import as_panel_v2, edit_panel_v2
@@ -113,6 +113,12 @@ async def ranking_embed(guild_id, game_id: str) -> discord.Embed:
     else:
         text = "まだ記録がありません。"
     embed = discord.Embed(title=f"{guide['name']} のサーバーランキング", description=text, color=HUB_COLOR)
+    if game_id in elo.GAMES and guild_id:
+        rows = elo.shared().top(guild_id, game_id, limit=10)
+        if rows:
+            lines = [f"{i}. <@{uid}> — レート {rating:.0f}（{wins}勝{losses}敗{draws}分）"
+                     for i, (uid, rating, wins, losses, draws) in enumerate(rows, 1)]
+            embed.add_field(name="📈 レート上位（対人戦）", value="\n".join(lines)[:1024], inline=False)
     return embed
 
 
