@@ -320,6 +320,30 @@ class ChessDifficultySelect(discord.ui.Select):
         await edit_panel_v2(interaction, self.view)
 
 
+class DaifugoRuleSelect(discord.ui.Select):
+    """大富豪のルールオプション（8切り / スペ3返し）の ON/OFF 選択。"""
+
+    def __init__(self, kind: str, selected: bool):
+        self.kind = kind
+        label = "8切り" if kind == "eight_cut" else "スペ3返し"
+        options = [
+            discord.SelectOption(label=f"{label}: ON", value="on", default=selected),
+            discord.SelectOption(label=f"{label}: OFF", value="off", default=not selected),
+        ]
+        super().__init__(placeholder=label, options=options,
+                         custom_id=f"panel:game:daifugo_{kind}", row=1 if kind == "eight_cut" else 2)
+
+    async def callback(self, interaction: discord.Interaction):
+        value = self.values[0] == "on"
+        if self.kind == "eight_cut":
+            self.view.daifugo_eight_cut = value
+        else:
+            self.view.daifugo_spade3 = value
+        for option in self.options:
+            option.default = (option.value == self.values[0])
+        await edit_panel_v2(interaction, self.view)
+
+
 JANKEN_WAGER_CHOICES = (0, 10, 50, 100, 500)
 
 class JankenWagerSelect(discord.ui.Select):
@@ -353,6 +377,8 @@ class GameDetailView(discord.ui.View):
         self.wager = saved.get("wager", 0)
         self.chess_mode = saved.get("chess_mode", "human")
         self.chess_difficulty = saved.get("chess_difficulty", 5)
+        self.daifugo_eight_cut = saved.get("daifugo_eight_cut", True)
+        self.daifugo_spade3 = saved.get("daifugo_spade3", False)
         if game_id == "janken":
             self.add_item(JankenWagerSelect(self.wager))
         if game_id == "wordle":
@@ -365,6 +391,9 @@ class GameDetailView(discord.ui.View):
             self.add_item(WordlistSelect(self.wordlist))
         if game_id == "jinrou":
             self.add_item(JinrouModeSelect(self.jinrou_mode))
+        if game_id == "daifugo":
+            self.add_item(DaifugoRuleSelect("eight_cut", self.daifugo_eight_cut))
+            self.add_item(DaifugoRuleSelect("spade3", self.daifugo_spade3))
         if game_id in ("chess", "othello", "shogi"):
             self.add_item(ChessModeSelect(self.chess_mode) if game_id == "chess" else BoardGameModeSelect(self.chess_mode))
             self.add_item(ChessDifficultySelect(self.chess_difficulty))
@@ -391,7 +420,9 @@ class GameDetailView(discord.ui.View):
                 "options": {"wordlist": self.wordlist, "ng_minutes": self.ng_minutes,
                              "ng_mode": self.ng_mode, "wordle_mode": self.wordle_mode,
                              "jinrou_mode": self.jinrou_mode, "wager": self.wager,
-                             "chess_mode": self.chess_mode, "chess_difficulty": self.chess_difficulty}}
+                             "chess_mode": self.chess_mode, "chess_difficulty": self.chess_difficulty,
+                             "daifugo_eight_cut": self.daifugo_eight_cut,
+                             "daifugo_spade3": self.daifugo_spade3}}
 
     @discord.ui.button(label="ルール", style=discord.ButtonStyle.secondary, row=3, custom_id="panel:game:rules")
     async def rules(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -403,7 +434,9 @@ class GameDetailView(discord.ui.View):
                                   ng_minutes=self.ng_minutes, ng_mode=self.ng_mode,
                                   wordle_mode=self.wordle_mode, jinrou_mode=self.jinrou_mode,
                                   wager=self.wager, chess_mode=self.chess_mode,
-                                  chess_difficulty=self.chess_difficulty)
+                                  chess_difficulty=self.chess_difficulty,
+                                  daifugo_eight_cut=self.daifugo_eight_cut,
+                                  daifugo_spade3=self.daifugo_spade3)
 
     @discord.ui.button(label="ランキング", style=discord.ButtonStyle.primary, row=3, custom_id="panel:game:ranking")
     async def ranking(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -477,6 +510,9 @@ class GameHub(commands.Cog):
         if game_id in ("othello", "shogi"):
             return await cog.start_recruit(interaction, mode=options.get("chess_mode") or "human",
                                            difficulty=options.get("chess_difficulty") or 5)
+        if game_id == "daifugo":
+            return await cog.start_recruit(interaction, eight_cut=options.get("daifugo_eight_cut", True),
+                                           spade3=options.get("daifugo_spade3", False))
         return await cog.start_recruit(interaction)
 
 
