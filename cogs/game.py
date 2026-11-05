@@ -40,6 +40,7 @@ GAME_COGS = {
     "quiz": "Quiz",
     "bingo": "Bingo",
     "majority": "Majority",
+    "onenight": "OneNight",
 }
 
 RANKED_GAMES = {"ngword", "shiritori"}
@@ -53,7 +54,7 @@ GAME_GENRES = {
     "adventure": ("アドベンチャー", ""),
 }
 GAME_GENRE_BY_GAME = {
-    **{game: "party" for game in ("jinrou", "wordwolf", "uno", "doubt", "ngword", "shiritori", "janken", "babanuki", "quiz", "bingo", "majority")},
+    **{game: "party" for game in ("jinrou", "wordwolf", "uno", "doubt", "ngword", "shiritori", "janken", "babanuki", "quiz", "bingo", "majority", "onenight")},
     **{game: "solo" for game in ("wordle", "shinkei", "guess", "flash", "minesweeper")},
     **{game: "board" for game in ("daifugo", "othello", "poker", "shogi", "chess")},
     "dungeon": "adventure",
