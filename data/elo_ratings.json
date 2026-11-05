@@ -1,26 +1,50 @@
 {
  "777:chess:101": {
-  "rating": 1516.0,
-  "wins": 1,
+  "rating": 1530.5304984710244,
+  "wins": 2,
   "losses": 0,
   "draws": 0
  },
  "777:chess:102": {
-  "rating": 1484.0,
+  "rating": 1469.4695015289756,
   "wins": 0,
-  "losses": 1,
+  "losses": 2,
   "draws": 0
  },
  "777:othello:101": {
+  "rating": 1530.5304984710244,
+  "wins": 2,
+  "losses": 0,
+  "draws": 0
+ },
+ "777:othello:102": {
+  "rating": 1469.4695015289756,
+  "wins": 0,
+  "losses": 2,
+  "draws": 0
+ },
+ "77:chess:4": {
   "rating": 1516.0,
   "wins": 1,
   "losses": 0,
   "draws": 0
  },
- "777:othello:102": {
+ "77:chess:3": {
   "rating": 1484.0,
   "wins": 0,
   "losses": 1,
   "draws": 0
+ },
+ "55:othello:1": {
+  "rating": 1516.0,
+  "wins": 1,
+  "losses": 0,
+  "draws": 1
+ },
+ "55:othello:2": {
+  "rating": 1484.0,
+  "wins": 0,
+  "losses": 1,
+  "draws": 1
  }
 }

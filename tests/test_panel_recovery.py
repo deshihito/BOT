@@ -71,7 +71,7 @@ class CustomIdTest(unittest.TestCase):
         self.assertIn("panel:vc:commit", child_ids(VoicePanelView(None, shortcut_mode=True)))
 
     def test_game_hub(self):
-        self.assertEqual(child_ids(GameHubView(None)), {"panel:game:genre"})
+        self.assertEqual(child_ids(GameHubView(None)), {"panel:game:genre", "panel:game:monthly"})
         view = GameHubView(None)
         view.genre = "party"
         view.refresh()
