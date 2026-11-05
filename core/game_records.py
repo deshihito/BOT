@@ -59,6 +59,26 @@ def _clean_flash(raw: Any) -> dict[str, dict[str, dict[str, int]]]:
     return out
 
 
+def _clean_sweeper(raw: Any) -> dict[str, dict[str, dict[str, Any]]]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    for user_id, difficulties in raw.items():
+        if not isinstance(difficulties, dict):
+            continue
+        cleaned = {}
+        for key, entry in difficulties.items():
+            if isinstance(entry, dict):
+                best = entry.get("best_seconds")
+                cleaned[str(key)] = {
+                    "plays": int(entry.get("plays") or 0),
+                    "clears": int(entry.get("clears") or 0),
+                    "best_seconds": float(best) if best else None,
+                }
+        out[str(user_id)] = cleaned
+    return out
+
+
 def _clean_guess(raw: Any) -> dict[str, dict[str, int]]:
     if not isinstance(raw, dict):
         return {}
@@ -96,10 +116,11 @@ class GameRecordsStore:
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
         except Exception:
-            return {"flash": {}, "guess": {}}
+            return {"flash": {}, "guess": {}, "sweeper": {}}
         if not isinstance(raw, dict):
-            return {"flash": {}, "guess": {}}
-        return {"flash": _clean_flash(raw.get("flash")), "guess": _clean_guess(raw.get("guess"))}
+            return {"flash": {}, "guess": {}, "sweeper": {}}
+        return {"flash": _clean_flash(raw.get("flash")), "guess": _clean_guess(raw.get("guess")),
+                "sweeper": _clean_sweeper(raw.get("sweeper"))}
 
     def flush(self) -> None:
         """現在の記録を JSON に書き出す（tmp 経由で原子的に差し替える）。"""
@@ -166,6 +187,30 @@ class GameRecordsStore:
         self._maybe_flush()
         return result
 
+    # ------------------------------------------------------------------ マインスイーパー
+    def record_sweeper(self, user_id, difficulty: str, cleared: bool, seconds: float | None) -> dict[str, Any]:
+        """1 プレイの終了（クリア/爆発/あきらめ）を記録し、難易度別の記録を返す。"""
+        with self._lock:
+            entry = self._data["sweeper"].setdefault(str(user_id), {}).setdefault(
+                str(difficulty), {"plays": 0, "clears": 0, "best_seconds": None}
+            )
+            entry["plays"] += 1
+            best_updated = False
+            if cleared:
+                entry["clears"] += 1
+                if seconds is not None and (entry["best_seconds"] is None or seconds < entry["best_seconds"]):
+                    entry["best_seconds"] = float(seconds)
+                    best_updated = True
+            self._dirty += 1
+            result = dict(entry, best_updated=best_updated)
+        self._maybe_flush()
+        return result
+
+    def get_sweeper(self, user_id, difficulty: str) -> dict[str, Any] | None:
+        with self._lock:
+            entry = self._data["sweeper"].get(str(user_id), {}).get(str(difficulty))
+            return dict(entry) if entry is not None else None
+
     def get_guess(self, user_id) -> dict[str, int] | None:
         with self._lock:
             entry = self._data["guess"].get(str(user_id))
@@ -216,6 +261,27 @@ def record_flash_safely(user_id, count: int, digits: int, interval: float, corre
     except Exception:
         logger.debug("flash record failed", exc_info=True)
         return None
+
+
+def record_sweeper_safely(user_id, difficulty: str, cleared: bool, seconds: float | None) -> dict[str, Any] | None:
+    """記録に失敗してもゲームを止めないためのラッパ。失敗時は None。"""
+    try:
+        return shared().record_sweeper(user_id, difficulty, cleared, seconds)
+    except Exception:
+        logger.debug("sweeper record failed", exc_info=True)
+        return None
+
+
+def format_sweeper_line(entry: dict[str, Any], difficulty_label: str) -> str:
+    """マインスイーパーの結果に付ける、自分の記録の 1 行。"""
+    plays = int(entry.get("plays") or 0)
+    clears = int(entry.get("clears") or 0)
+    best = entry.get("best_seconds")
+    best_text = f"{best:.1f}秒" if best else "―"
+    line = f"📊 {difficulty_label}の記録: {plays}回中{clears}回クリア／ベストタイム {best_text}"
+    if entry.get("best_updated"):
+        line += " 🎉 ベストタイム更新！"
+    return line
 
 
 def record_guess_safely(user_id, bet: int, won: bool, delta: int) -> dict[str, int] | None:

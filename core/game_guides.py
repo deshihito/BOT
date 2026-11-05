@@ -438,6 +438,36 @@ GAME_GUIDES = {
 - `/game`: パーティーゲームの入口
 """,
     },
+    "minesweeper": {
+        "id": "minesweeper", "name": "マインスイーパー", "category": "game",
+        "summary": "地雷を避けて全てのマスを開く、ボタン式の1人用パズル。",
+        "players": "1人", "min_players": 1, "max_players": 1,
+        "duration": "約1〜3分", "commands": ["/game"],
+        "guide": """## 概要
+5列×4行の盤面に隠れた地雷を避けながら、地雷以外の全てのマスを開く 1 人用のパズルです。開いたマスの数字は、周囲8マスにある地雷の数を表します。
+
+## 人数
+1 人で遊びます。盤面を操作できるのは始めた人だけです。
+
+## 所要時間
+約1〜3分です。
+
+## 遊び方
+1. `/game` で「マインスイーパー」を選び、「募集する」を押します。
+2. 難易度（かんたん: 地雷4個／ふつう: 6個／むずかしい: 8個）を選びます。
+3. 盤面のボタンを押してマスを開きます。**最初のクリックは必ず安全**です（地雷はその後で配置されます）。
+4. 地雷だと思うマスには「旗モード」を ON にしてから押すと旗を立てられます（もう一度押すと外れます）。
+5. 地雷以外の全てのマスを開けばクリアです。タイムが計測され、難易度ごとのベストタイムとクリア回数が自分の記録として残ります。
+6. 地雷を踏むか「あきらめる」を押すと終了し、地雷の位置が表示されます。
+
+## 注意
+- 盤面は10分で操作できなくなります。
+- 再起動をまたいだ復旧には対応していません。
+
+## コマンド
+- `/game`: パーティーゲームの入口
+""",
+    },
     "daifugo": {
         "id": "daifugo", "name": "大富豪", "category": "game",
         "summary": "場より強いカードを同じ枚数で出していき、早く手札をなくした人ほど上の身分になるトランプゲーム。",
@@ -614,7 +644,7 @@ GAME_GUIDES["dungeon"] = {
 """,
 }
 
-GAME_ORDER = ["jinrou", "wordwolf", "uno", "doubt", "ngword", "shiritori", "janken", "wordle", "shinkei", "babanuki", "guess", "flash", "daifugo", "othello", "poker", "shogi", "chess", "dungeon"]
+GAME_ORDER = ["jinrou", "wordwolf", "uno", "doubt", "ngword", "shiritori", "janken", "wordle", "shinkei", "babanuki", "guess", "flash", "minesweeper", "daifugo", "othello", "poker", "shogi", "chess", "dungeon", "quiz", "bingo", "majority", "onenight"]
 
 
 def guide_for_discord(game_id: str, limit: int = DISCORD_DESCRIPTION_LIMIT) -> str:

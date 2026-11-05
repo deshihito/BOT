@@ -30,6 +30,7 @@ GAME_COGS = {
     "babanuki": "Babanuki",
     "guess": "Guess",
     "flash": "FlashMentalArithmetic",
+    "minesweeper": "Minesweeper",
     "daifugo": "Daifugo",
     "othello": "Othello",
     "poker": "Poker",
@@ -50,7 +51,7 @@ GAME_GENRES = {
 }
 GAME_GENRE_BY_GAME = {
     **{game: "party" for game in ("jinrou", "wordwolf", "uno", "doubt", "ngword", "shiritori", "janken", "babanuki")},
-    **{game: "solo" for game in ("wordle", "shinkei", "guess", "flash")},
+    **{game: "solo" for game in ("wordle", "shinkei", "guess", "flash", "minesweeper")},
     **{game: "board" for game in ("daifugo", "othello", "poker", "shogi", "chess")},
     "dungeon": "adventure",
 }
@@ -80,6 +81,22 @@ def rules_embed(game_id: str) -> discord.Embed:
     embed.add_field(name="人数の目安", value=guide["players"], inline=True)
     embed.add_field(name="所要時間", value=guide["duration"], inline=True)
     embed.add_field(name="個別コマンド", value=" / ".join(f"`{c}`" for c in guide["commands"]), inline=False)
+    return embed
+
+
+async def monthly_embed(guild_id) -> discord.Embed:
+    """今月のゲーム王: その月の全ゲーム合計勝利数の上位（月次シーズン）。"""
+    month = party_ranking.current_month()
+    rows = await party_ranking.shared().monthly_top(guild_id, limit=10) if guild_id else []
+    if rows:
+        medals = {1: "👑", 2: "🥈", 3: "🥉"}
+        lines = [f"{medals.get(i, f'{i}.')} <@{uid}> — {wins}勝" for i, (uid, wins) in enumerate(rows, 1)]
+        text = "\n".join(lines)
+    else:
+        text = "今月はまだ記録がありません。ゲームに勝って最初のゲーム王を目指しましょう。"
+    year, mon = month.split("-")
+    embed = discord.Embed(title=f"今月のゲーム王（{int(year)}年{int(mon)}月）", description=text, color=HUB_COLOR)
+    embed.set_footer(text="月が変わると集計はリセットされます（累積のランキングは各ゲームの画面で見られます）。")
     return embed
 
 
@@ -159,9 +176,16 @@ class GameHubView(discord.ui.View):
         self.add_item(GameGenreSelect(self.genre))
         if self.genre:
             self.add_item(GameSelect(self.genre))
+        monthly = discord.ui.Button(label="👑 今月のゲーム王", style=discord.ButtonStyle.primary,
+                                    custom_id="panel:game:monthly", row=2)
+        monthly.callback = self._monthly_callback
+        self.add_item(monthly)
         if self.shortcut_mode:
             from cogs.general import ShortcutCommitButton
             self.add_item(ShortcutCommitButton("game"))
+
+    async def _monthly_callback(self, interaction: discord.Interaction):
+        await interaction.response.send_message(embed=await monthly_embed(interaction.guild_id))
 
     def shortcut_action(self):
         return None
