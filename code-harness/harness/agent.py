@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import READONLY_TOOLS, AgentProfile, HarnessConfig
-from .deepai import DeepAIClient
+from .deepai import DeepAIClient, DeepAIError
 from .prepass import build_project_map
 from .tools import ToolExecutor, execute_tool, schemas_for
 
@@ -157,7 +157,17 @@ class AgentRunner:
         t0 = time.time()
 
         for step in range(1, profile.max_steps + 1):
-            body = self.client.chat(profile.model, messages, tools=schemas)
+            try:
+                body = self.client.chat(profile.model, messages, tools=schemas)
+            except DeepAIError as exc:
+                if not _is_context_error(exc):
+                    raise
+                # The conversation itself outgrew the model's window
+                # (measured 2026-11-30 on a real repo review). Do not die:
+                # fall through to the wrap-up, which compacts and retries.
+                status = "context_limit"
+                steps_log.append(f"step {step}: context window exceeded; switching to wrap-up")
+                break
             usage = body.get("usage") or {}
             for k in usage_total:
                 usage_total[k] += int(usage.get(k) or 0)
@@ -231,31 +241,19 @@ class AgentRunner:
                                  "what you found and what remains."})
                 steps_log.append(f"step {step}: harness nudge (2 steps left)")
             self._save_session(session_id, task, profile, mode, messages, status="running", steps=step)
-        else:
-            # Step budget exhausted: do not end on a bare error. One last
-            # no-tools call forces the model to hand back whatever it has —
-            # a partial review beats "Reached the step limit" (measured
-            # 2026-11-30: a repo review died with zero findings delivered).
-            final_text = f"Reached the step limit ({profile.max_steps})."
-            try:
-                messages.append({"role": "user", "content":
-                                 "[harness] The step limit is reached and tools are now off. "
-                                 "Write your final summary from what you have ALREADY "
-                                 "inspected: concrete findings first (with file paths), "
-                                 "then what is done, then what remains unchecked."})
-                body = self.client.chat(profile.model, messages, tools=None)
-                usage = body.get("usage") or {}
-                for k in usage_total:
-                    usage_total[k] += int(usage.get(k) or 0)
-                choices = body.get("choices") or []
-                msg = (choices[0].get("message") if choices else None) or {}
-                summary = (msg.get("content") or "").strip()
-                if summary:
-                    final_text = (f"[step limit reached at {profile.max_steps} — partial "
-                                  f"summary from the model]\n\n{summary}")
-                    steps_log.append("wrap-up: final summary collected after step limit")
-            except Exception as exc:  # wrap-up is best-effort; keep the limit message
-                steps_log.append(f"wrap-up failed: {type(exc).__name__}: {exc}")
+
+        if status in ("max_steps", "context_limit"):
+            # Budget or window exhausted: do not end on a bare error. One
+            # last no-tools call forces the model to hand back whatever it
+            # has — a partial review beats "Reached the step limit"
+            # (measured 2026-11-30: a repo review died with zero findings).
+            reason = ("step limit reached" if status == "max_steps"
+                      else "context window reached")
+            final_text = f"Reached the limit ({reason}, {profile.max_steps} steps max)."
+            summary = self._wrap_up(profile, messages, usage_total, steps_log)
+            if summary:
+                final_text = (f"[{reason} — partial summary from the model]\n\n{summary}")
+                steps_log.append(f"wrap-up: final summary collected ({reason})")
 
         elapsed = round(time.time() - t0, 1)
         diff_stat, diff = git_diff(root)
@@ -277,6 +275,39 @@ class AgentRunner:
         return {"session_id": session_id, "status": status, "final_text": final_text,
                 "steps": len(steps_log), "seconds": elapsed, "usage": usage_total,
                 "run_dir": str(run_dir), "diff_stat": diff_stat, "branch": branch_note}
+
+    # -- wrap-up ----------------------------------------------------------------
+    def _wrap_up(self, profile: AgentProfile, messages: list[dict],
+                 usage_total: dict, steps_log: list[str]) -> str:
+        """Final no-tools call that forces a partial summary. First tries
+        the full conversation with a modest output budget; if the window
+        still does not fit, compacts older tool results and retries once.
+        Returns "" when no summary could be collected."""
+        prompt = {"role": "user", "content":
+                  "[harness] Tools are now off. Write your final summary from what you "
+                  "have ALREADY inspected: concrete findings first (with file paths), "
+                  "then what is done, then what remains unchecked."}
+        attempts = [messages + [prompt], _compacted(messages) + [prompt]]
+        for i, msgs in enumerate(attempts):
+            try:
+                body = self.client.chat(profile.model, msgs, tools=None, max_tokens=4096)
+            except Exception as exc:  # best-effort; only context errors retry
+                steps_log.append(f"wrap-up attempt {i + 1} failed: {type(exc).__name__}: {exc}")
+                if not _is_context_error(exc):
+                    break
+                continue
+            usage = body.get("usage") or {}
+            for k in usage_total:
+                usage_total[k] += int(usage.get(k) or 0)
+            choices = body.get("choices") or []
+            msg = (choices[0].get("message") if choices else None) or {}
+            summary = (msg.get("content") or "").strip()
+            if summary:
+                if i:
+                    steps_log.append("wrap-up: summary collected after compaction")
+                return summary
+            break
+        return ""
 
     # -- delegation ----------------------------------------------------------------
     def _delegate(self, args: dict, depth: int) -> str:
@@ -324,6 +355,28 @@ class AgentRunner:
                 "messages": messages}
         (sdir / f"{session_id}.json").write_text(
             json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _is_context_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "context_length_exceeded" in text or (
+        "context" in text and ("exceed" in text or "window" in text or "too long" in text))
+
+
+def _compacted(messages: list[dict], keep_recent: int = 6) -> list[dict]:
+    """Copy of the conversation with older tool results truncated, so a
+    wrap-up call can fit a small-window model. Only the wrap-up sees the
+    compacted copy; the saved session keeps the full history."""
+    tool_positions = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+    old = set(tool_positions[:-keep_recent]) if len(tool_positions) > keep_recent else set()
+    out = []
+    for i, m in enumerate(messages):
+        content = m.get("content")
+        if i in old and isinstance(content, str) and len(content) > 240:
+            m = {**m, "content": content[:240] +
+                 "\n... [older tool result compacted by the harness for the wrap-up call]"}
+        out.append(m)
+    return out
 
 
 def _brief(args: dict) -> str:
