@@ -45,9 +45,26 @@ def is_git_repo(root: Path) -> bool:
     return code == 0
 
 
+def child_repos(root: Path) -> list[Path]:
+    """Immediate subdirectories that are git repositories (multi-repo
+    project layout: the workspace root is a container, each repo lives
+    in its own subdirectory)."""
+    if not root.is_dir():
+        return []
+    return sorted(p for p in root.iterdir() if p.is_dir() and (p / ".git").exists())
+
+
 def git_diff(root: Path) -> tuple[str, str]:
     if not is_git_repo(root):
-        return "", ""
+        # Multi-repo container: aggregate each child repo's diff.
+        stats, diffs = [], []
+        for sub in child_repos(root):
+            s, d = git_diff(sub)
+            if s or d:
+                stats.append(f"== {sub.name} ==\n{s}")
+                if d:
+                    diffs.append(f"== {sub.name} ==\n{d}")
+        return "\n".join(stats).strip(), "\n".join(diffs)
     _, stat = _git(root, "diff", "--stat", "HEAD")
     _, diff = _git(root, "diff", "HEAD")
     _, untracked = _git(root, "ls-files", "--others", "--exclude-standard")

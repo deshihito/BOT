@@ -35,10 +35,11 @@ from datetime import datetime, time as dtime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ..agent import child_repos
 from ..config import HarnessConfig, load_config, save_config
 from ..deepai import DeepAIError
 from .gateway import ModelGateway
-from .pages import app_html, settings_html
+from .pages import app_html
 from .store import Store
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,6 +49,25 @@ SECRET_PATTERNS = [
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
     re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
 ]
+
+
+def project_repos(project: dict) -> list[str]:
+    """All GitHub repos of a project (multi-repo aware, legacy fallback)."""
+    raw = project.get("github_repos")
+    if raw:
+        try:
+            repos = json.loads(raw)
+            if isinstance(repos, list) and repos:
+                return [str(r) for r in repos]
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return [project["github_full_name"]] if project.get("github_full_name") else []
+
+
+def project_json(project: dict) -> dict:
+    out = dict(project)
+    out["repos"] = project_repos(project)
+    return out
 
 
 def _env_int(name: str, default: int) -> int:
@@ -119,6 +139,28 @@ class WebApp:
         cfg, _ = load_config(self.config_file)
         return cfg
 
+    # -- repositories -----------------------------------------------------------
+    def repo_units(self, project: dict) -> list[dict]:
+        """Git working units of a project: the workspace itself for the
+        single-repo layout, or one unit per repo subdirectory for the
+        multi-repo layout. Each unit: {"dir": Path, "full": str | None}."""
+        ws = Path(project["workspace"])
+        if (ws / ".git").exists():
+            return [{"dir": ws, "full": project.get("github_full_name")}]
+        by_name: dict[str, str] = {}
+        for full in project_repos(project):
+            by_name.setdefault(full.split("/")[-1], full)
+        units = []
+        for sub in child_repos(ws):
+            full = by_name.get(sub.name)
+            if full is None:
+                for cand, f in by_name.items():
+                    if sub.name.startswith(cand + "-"):
+                        full = f
+                        break
+            units.append({"dir": sub, "full": full})
+        return units
+
     # -- job lifecycle ------------------------------------------------------------
     def submit_job(self, user: dict, project: dict, task: str, profile: str, mode: str) -> dict:
         since = int(datetime.combine(datetime.now().date(), dtime.min).timestamp())
@@ -131,19 +173,26 @@ class WebApp:
         workspace = Path(project["workspace"])
         job_dir = self.data / "jobs" / job["id"]
         job_dir.mkdir(parents=True, exist_ok=True)
-        # refuse to mix with unshipped changes from an earlier run
-        code, status_out = _git(workspace, "status", "--porcelain")
-        dirty = [ln for ln in status_out.splitlines()
-                 if ln.strip() and ".ago-harness" not in ln]
-        if code == 0 and dirty:
-            self.store.update_job(job["id"], status="failed",
-                                  error="workspace has unshipped changes; ship or discard the previous run first")
-            return
+        # refuse to mix with unshipped changes from an earlier run, and put
+        # every repo unit on the job branch (multi-repo aware)
         branch = f"harness/{job['id']}"
-        code, out = _git(workspace, "checkout", "-q", "-B", branch)
-        if code != 0:
-            self.store.update_job(job["id"], status="failed", error=f"branch creation failed: {out[:300]}")
-            return
+        units = self.repo_units(project) or [{"dir": workspace, "full": project.get("github_full_name")}]
+        for unit in units:
+            d = unit["dir"]
+            code, status_out = _git(d, "status", "--porcelain")
+            dirty = [ln for ln in status_out.splitlines()
+                     if ln.strip() and ".ago-harness" not in ln]
+            if code == 0 and dirty:
+                self.store.update_job(
+                    job["id"], status="failed",
+                    error=f"workspace has unshipped changes in {d.name}; "
+                          "ship or discard the previous run first")
+                return
+            code, out = _git(d, "checkout", "-q", "-B", branch)
+            if code != 0:
+                self.store.update_job(job["id"], status="failed",
+                                      error=f"branch creation failed in {d.name}: {out[:300]}")
+                return
         token = self.gateway.register(job["id"])
         self._tokens[job["id"]] = token
         spec = {
@@ -227,55 +276,63 @@ class WebApp:
         conn = self.store.github(user["id"])
         if not conn:
             raise ValueError("GitHub is not connected")
-        workspace = Path(project["workspace"])
         token = conn["access_token"]
-        full = project["github_full_name"]
-        code, status_out = _git(workspace, "status", "--porcelain")
-        changed = []
-        for ln in status_out.splitlines():
-            if not ln.strip() or ".ago-harness" in ln:
-                continue
-            changed.append(ln[3:].strip())
-        if not changed:
-            raise ValueError("no changes to ship")
-        for path in changed:
-            if path.startswith(".github/workflows/"):
-                raise ValueError(f"refused: {path} is under .github/workflows/ (gate rule)")
-        _, diff = _git(workspace, "diff", "HEAD")
-        for ln in diff.splitlines():
-            if ln.startswith("+") and not ln.startswith("+++"):
-                for pat in SECRET_PATTERNS:
-                    if pat.search(ln):
-                        raise ValueError("refused: the diff looks like it contains a secret (gate rule)")
         branch = job["branch"] or f"harness/{job['id']}"
-        _git(workspace, "add", "-A", "--", ".", ":(exclude).ago-harness")
-        code, out = _git(workspace, "-c", "user.email=harness@agobot.app",
-                         "-c", "user.name=AGO CODE HARNESS",
-                         "commit", "-q", "-m", f"AGO CODE HARNESS: {job['task'][:60]}")
-        if code != 0:
-            raise ValueError(f"commit failed: {out[:300]}")
-        authed = f"https://x-access-token:{token}@github.com/{full}.git"
-        code, out = _git(workspace, "push", authed, f"HEAD:refs/heads/{branch}")
-        if code != 0:
-            raise ValueError("push failed (see server log)")
-        _, repo_info = _http_json(f"https://api.github.com/repos/{full}", token=token)
-        base = repo_info.get("default_branch", "main")
-        code, pr = _http_json(f"https://api.github.com/repos/{full}/pulls", method="POST",
-                              token=token,
-                              data={"title": job["task"][:70], "head": branch, "base": base,
-                                    "body": (job.get("final_text") or "")[:3000] +
-                                            "\n\n— AGO CODE HARNESS"})
-        if code == 422:  # PR may already exist for this branch
-            _, prs = _http_json(
-                f"https://api.github.com/repos/{full}/pulls?head={urllib.parse.quote(conn['github_login'] + ':' + branch)}",
-                token=token)
-            if isinstance(prs, list) and prs:
-                pr = prs[0]
-                code = 200
-        if code not in (200, 201) or not pr.get("html_url"):
-            raise ValueError(f"PR creation failed: HTTP {code}")
-        self.store.update_job(job["id"], pr_url=pr["html_url"])
-        return {"pr_url": pr["html_url"]}
+        units = [u for u in self.repo_units(project) if u["full"]]
+        if not units:
+            raise ValueError("no GitHub repository in this project")
+        pr_urls: list[str] = []
+        for unit in units:
+            d, full = unit["dir"], unit["full"]
+            code, status_out = _git(d, "status", "--porcelain")
+            changed = []
+            for ln in status_out.splitlines():
+                if not ln.strip() or ".ago-harness" in ln:
+                    continue
+                changed.append(ln[3:].strip())
+            if not changed:
+                continue
+            for path in changed:
+                if path.startswith(".github/workflows/"):
+                    raise ValueError(f"refused: {path} is under .github/workflows/ (gate rule)")
+            _, diff = _git(d, "diff", "HEAD")
+            for ln in diff.splitlines():
+                if ln.startswith("+") and not ln.startswith("+++"):
+                    for pat in SECRET_PATTERNS:
+                        if pat.search(ln):
+                            raise ValueError("refused: the diff looks like it contains a secret (gate rule)")
+            _git(d, "add", "-A", "--", ".", ":(exclude).ago-harness")
+            code, out = _git(d, "-c", "user.email=harness@agobot.app",
+                             "-c", "user.name=AGO CODE HARNESS",
+                             "commit", "-q", "-m", f"AGO CODE HARNESS: {job['task'][:60]}")
+            if code != 0:
+                raise ValueError(f"commit failed in {full}: {out[:300]}")
+            authed = f"https://x-access-token:{token}@github.com/{full}.git"
+            code, out = _git(d, "push", authed, f"HEAD:refs/heads/{branch}")
+            if code != 0:
+                raise ValueError(f"push failed for {full} (see server log)")
+            _, repo_info = _http_json(f"https://api.github.com/repos/{full}", token=token)
+            base = repo_info.get("default_branch", "main")
+            code, pr = _http_json(f"https://api.github.com/repos/{full}/pulls", method="POST",
+                                  token=token,
+                                  data={"title": job["task"][:70], "head": branch, "base": base,
+                                        "body": (job.get("final_text") or "")[:3000] +
+                                                "\n\n— AGO CODE HARNESS"})
+            if code == 422:  # PR may already exist for this branch
+                _, prs = _http_json(
+                    f"https://api.github.com/repos/{full}/pulls?head={urllib.parse.quote(conn['github_login'] + ':' + branch)}",
+                    token=token)
+                if isinstance(prs, list) and prs:
+                    pr = prs[0]
+                    code = 200
+            if code not in (200, 201) or not pr.get("html_url"):
+                raise ValueError(f"PR creation failed for {full}: HTTP {code}")
+            pr_urls.append(pr["html_url"])
+        if not pr_urls:
+            raise ValueError("no changes to ship")
+        self.store.update_job(job["id"], pr_url=pr_urls[0],
+                              pr_urls=json.dumps(pr_urls))
+        return {"pr_url": pr_urls[0], "pr_urls": pr_urls}
 
 
 def make_handler(app: WebApp):
@@ -322,7 +379,7 @@ def make_handler(app: WebApp):
                 project = _create_project_impl(app, user, body)
             except ValueError as exc:
                 return self._json(400, {"error": str(exc)})
-            return self._json(200, {"project": project})
+            return self._json(200, {"project": project_json(project)})
 
         def _require_user(self):
             user, _ = self._user()
@@ -459,7 +516,7 @@ def make_handler(app: WebApp):
                 user, _ = self._user()
                 if not user:
                     return self._redirect(app.base_path + "/")
-                return self._send(200, settings_html(app.base_path).encode())
+                return self._send(200, app_html(app.base_path).encode())
             if path == "/api/me":
                 user, _ = self._user()
                 gh = app.store.github(user["id"]) if user else None
@@ -497,13 +554,14 @@ def make_handler(app: WebApp):
                 return self._json(200, {"repos": [
                     {"full_name": r["full_name"], "private": r["private"]} for r in repos]})
             if path == "/api/projects":
-                return self._json(200, {"projects": app.store.projects_of(user["id"])})
+                return self._json(200, {"projects": [project_json(p)
+                                                     for p in app.store.projects_of(user["id"])]})
             if path.startswith("/api/projects/"):
                 pid = path.split("/")[3]
                 project = app.store.project(pid)
                 if not project or project["user_id"] != user["id"]:
                     return self._json(404, {"error": "project not found"})
-                return self._json(200, {"project": project,
+                return self._json(200, {"project": project_json(project),
                                         "runs": app.store.jobs_of_project(pid)})
             if path.startswith("/api/runs/"):
                 jid = path.split("/")[3]
@@ -610,16 +668,46 @@ def _create_project_impl(app: WebApp, user: dict, body: dict) -> dict:
         conn = app.store.github(user["id"])
         if not conn:
             raise ValueError("GitHub is not connected")
-        full = str(body.get("github_full_name", ""))
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", full):
-            raise ValueError("invalid repository name")
-        authed = f"https://x-access-token:{conn['access_token']}@github.com/{full}.git"
-        proc = subprocess.run(["git", "clone", "-q", authed, str(tmp_ws)],
-                              capture_output=True, text=True, timeout=600)
-        if proc.returncode != 0:
-            raise ValueError("git clone failed")
-        _git(tmp_ws, "remote", "set-url", "origin", f"https://github.com/{full}.git")
-        project = app.store.create_project(user["id"], name, "github", full, str(tmp_ws))
+        repos_in = body.get("github_full_names") or [body.get("github_full_name", "")]
+        repos: list[str] = []
+        for item in repos_in:
+            full = str(item or "")
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", full):
+                raise ValueError(f"invalid repository name: {full}")
+            if full not in repos:
+                repos.append(full)
+        if not repos:
+            raise ValueError("no repository selected")
+        if len(repos) > 5:
+            raise ValueError("at most 5 repositories per project (provisional limit)")
+
+        def _clone(full: str, dest: Path) -> None:
+            authed = f"https://x-access-token:{conn['access_token']}@github.com/{full}.git"
+            proc = subprocess.run(["git", "clone", "-q", authed, str(dest)],
+                                  capture_output=True, text=True, timeout=600)
+            if proc.returncode != 0:
+                raise ValueError(f"git clone failed: {full}")
+            _git(dest, "remote", "set-url", "origin", f"https://github.com/{full}.git")
+
+        if len(repos) == 1:
+            _clone(repos[0], tmp_ws)
+        else:
+            # Multi-repo layout: container dir, one subdirectory per repo.
+            tmp_ws.mkdir(parents=True, exist_ok=True)
+            used: set[str] = set()
+            for full in repos:
+                sub = full.split("/")[-1]
+                base_name, n = sub, 2
+                while sub in used:
+                    sub = f"{base_name}-{n}"
+                    n += 1
+                used.add(sub)
+                _clone(full, tmp_ws / sub)
+            listing = "\n".join(f"- {r}" for r in repos)
+            (tmp_ws / "README.md").write_text(
+                f"# {name}\n\nMulti-repo project:\n{listing}\n", encoding="utf-8")
+        project = app.store.create_project(user["id"], name, "github", repos[0],
+                                           str(tmp_ws), github_repos=repos)
     else:
         tmp_ws.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "init", "-q", str(tmp_ws)], check=True, timeout=60)

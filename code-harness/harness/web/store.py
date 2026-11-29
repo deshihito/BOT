@@ -68,6 +68,13 @@ class Store:
         self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        # Migrations for databases created before multi-repo support.
+        proj_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(projects)")}
+        if "github_repos" not in proj_cols:
+            self.conn.execute("ALTER TABLE projects ADD COLUMN github_repos TEXT")
+        job_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(jobs)")}
+        if "pr_urls" not in job_cols:
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN pr_urls TEXT")
         self.conn.commit()
         try:
             os.chmod(self.db_path, 0o600)
@@ -131,11 +138,14 @@ class Store:
 
     # projects -------------------------------------------------------------------
     def create_project(self, user_id: int, name: str, source: str,
-                       github_full_name: str | None, workspace: str) -> dict:
+                       github_full_name: str | None, workspace: str,
+                       github_repos: list[str] | None = None) -> dict:
         pid = secrets.token_hex(6)
-        self._exec("INSERT INTO projects(id, user_id, name, source, github_full_name, workspace, created_at) "
-                   "VALUES(?,?,?,?,?,?,?)",
-                   (pid, user_id, name, source, github_full_name, workspace, int(time.time())))
+        repos = github_repos or ([github_full_name] if github_full_name else [])
+        self._exec("INSERT INTO projects(id, user_id, name, source, github_full_name, github_repos, workspace, created_at) "
+                   "VALUES(?,?,?,?,?,?,?,?)",
+                   (pid, user_id, name, source, github_full_name,
+                    __import__("json").dumps(repos), workspace, int(time.time())))
         return self._one("SELECT * FROM projects WHERE id=?", (pid,))
 
     def projects_of(self, user_id: int) -> list[dict]:

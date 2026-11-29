@@ -1,4 +1,9 @@
-"""HTML pages for the Web app (single-page shell + settings page)."""
+"""HTML for the Web app: one shell (sidebar + views) in a Muse-style UI.
+
+Views are client-side: dashboard, project (chat-style run thread with a
+composer), and settings — all inside the same shell with a collapsible
+sidebar / hamburger navigation.
+"""
 
 STYLE = """
 :root{--bg:#f6f6f3;--card:#ffffff;--line:#e7e4de;--tx:#1b1b1f;--mut:#76736c;
@@ -6,16 +11,40 @@ STYLE = """
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);
 font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;
 -webkit-font-smoothing:antialiased}
-header{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.86);
-backdrop-filter:blur(10px);padding:10px 20px;border-bottom:1px solid var(--line);
-display:flex;gap:10px;align-items:center}
-header .logo{width:30px;height:30px;border-radius:9px;display:block}
-header h1{font-size:15px;font-weight:650;margin:0;letter-spacing:.02em}
-header a{color:var(--tx);text-decoration:none;font-size:13px;background:var(--soft);
-border:1px solid var(--line);border-radius:999px;padding:5px 12px}
-header a:hover{background:#e9e7e1}
-header .sp{flex:1}header span{color:var(--mut);font-size:12px}
-main{max-width:920px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:14px}
+a{color:var(--acc)}
+.layout{display:flex;min-height:100vh}
+aside{width:264px;flex-shrink:0;background:#fff;border-right:1px solid var(--line);
+position:sticky;top:0;height:100vh;display:flex;flex-direction:column;
+padding:14px 12px;gap:4px;transition:margin-left .2s ease;z-index:40}
+body.sb-collapsed aside{margin-left:-264px}
+.side-head{display:flex;gap:10px;align-items:center;padding:4px 8px 12px}
+.side-head img{width:34px;height:34px;border-radius:10px}
+.side-head strong{font-size:13.5px;letter-spacing:.02em;display:block}
+.side-head span{font-size:11px;color:var(--mut)}
+nav{display:grid;gap:2px;overflow-y:auto}
+.nav-item{display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:10px;
+color:var(--tx);text-decoration:none;font-size:13.5px;cursor:pointer;border:0;background:none;text-align:left;width:100%}
+.nav-item:hover{background:var(--soft)}
+.nav-item.active{background:var(--soft);font-weight:650}
+.nav-item .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-label{font-size:11px;color:var(--mut);padding:12px 10px 4px}
+.side-foot{margin-top:auto;border-top:1px solid var(--line);padding:10px 8px 2px;
+display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut)}
+.side-foot a{color:var(--mut)}
+.scrim{display:none}
+.main-wrap{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:20;background:rgba(246,246,243,.86);
+backdrop-filter:blur(10px);display:flex;align-items:center;gap:10px;
+padding:10px 16px;border-bottom:1px solid var(--line)}
+.topbar .ttl{font-size:14.5px;font-weight:650}
+.topbar .sp{flex:1}
+.topbar span{color:var(--mut);font-size:12px}
+.burger{background:#fff;border:1px solid var(--line);width:36px;height:36px;
+border-radius:10px;display:grid;place-items:center;cursor:pointer;color:var(--tx);padding:0;flex-shrink:0}
+.burger:hover{background:var(--soft)}
+main{max-width:880px;width:100%;margin:0 auto;padding:20px 16px 32px;display:grid;gap:14px;align-content:start}
+body.logged-out aside,body.logged-out .topbar{display:none}
+body.logged-out main{max-width:420px;margin-top:10vh}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;
 padding:18px 20px;box-shadow:var(--shadow)}
 .card h2{margin:0 0 12px;font-size:15px;font-weight:650}
@@ -23,14 +52,15 @@ padding:18px 20px;box-shadow:var(--shadow)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
 label{display:block;font-size:12px;color:var(--mut);margin-bottom:5px}
 input,select,textarea{width:100%;background:#fff;color:var(--tx);border:1px solid var(--line);
-border-radius:12px;padding:9px 12px;font-size:13px;outline:none}
+border-radius:12px;padding:9px 12px;font-size:13px;outline:none;font-family:inherit}
 input:focus,select:focus,textarea:focus{border-color:#c9c4b8;box-shadow:0 0 0 3px rgba(224,83,31,.14)}
-textarea{min-height:72px;resize:vertical}
+textarea{min-height:56px;resize:vertical}
 button,.btn{background:var(--ink);color:#fff;border:1px solid var(--ink);border-radius:999px;
 padding:9px 18px;font-weight:600;cursor:pointer;font-size:13px;text-decoration:none;display:inline-block}
 button:hover,.btn:hover{opacity:.88}
 button.sub,.btn.sub{background:#fff;color:var(--tx);border:1px solid var(--line)}
 button.danger{background:#fdf0ef;color:#b3261e;border:1px solid #f3d4d1}
+button.small,.btn.small{padding:5px 12px;font-size:12px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .mut{color:var(--mut);font-size:12px}
 pre{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;
@@ -45,16 +75,70 @@ max-height:420px;overflow:auto;font-size:12px;white-space:pre-wrap;line-height:1
 .subhead{display:flex;justify-content:space-between;align-items:center}
 .chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--tx)}
 .chk input{width:auto}
-a{color:var(--acc)}
+.repo-list{max-height:230px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:6px;display:grid;gap:2px}
+.repo-item{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;font-size:13px;cursor:pointer;margin:0;color:var(--tx)}
+.repo-item:hover{background:var(--soft)}
+.repo-item input{width:auto}
+.thread{display:grid;gap:20px}
+.exch{display:grid;gap:8px}
+.msg-meta{font-size:11px;color:var(--mut)}
+.msg-user{justify-self:end;background:var(--ink);color:#fff;border-radius:18px 18px 4px 18px;
+padding:10px 14px;max-width:80%;white-space:pre-wrap;font-size:14px;line-height:1.5;word-break:break-word}
+.exch .u-wrap{display:grid;justify-items:end;gap:4px}
+.msg-ai{justify-self:start;width:min(100%,780px);background:#fff;border:1px solid var(--line);
+border-radius:18px 18px 18px 4px;padding:14px 16px;box-shadow:var(--shadow);display:grid;gap:10px}
+.msg-ai .body{white-space:pre-wrap;font-size:13.5px;line-height:1.65;word-break:break-word}
+.dot{width:8px;height:8px;border-radius:99px;display:inline-block;flex-shrink:0}
+.dot.queued{background:#b8b2a7}.dot.running{background:#e8a13a;animation:pulse 1.2s infinite}
+.dot.done{background:#3d9d63}.dot.failed{background:#c0392b}
+@keyframes pulse{50%{opacity:.35}}
+.status-line{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut);flex-wrap:wrap}
+.err{color:#b3261e;font-size:12.5px;white-space:pre-wrap}
+.composer{background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);
+padding:10px;display:grid;gap:8px;position:sticky;bottom:12px;z-index:5}
+.composer textarea{border:0;box-shadow:none;resize:none;min-height:44px;padding:4px 6px}
+.composer textarea:focus{box-shadow:none}
+.composer .ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.composer select{width:auto;padding:6px 10px;border-radius:999px;font-size:12.5px}
+.composer .send{margin-left:auto}
+.login-card{text-align:center;display:grid;gap:12px;justify-items:center;padding:32px 24px}
+.login-card img{width:72px;height:72px;border-radius:20px}
+.hidden{display:none!important}
+@media (max-width:860px){
+  aside{position:fixed;left:0;top:0;transform:translateX(-105%);transition:transform .2s ease;box-shadow:var(--shadow)}
+  body.sb-open aside{transform:none}
+  body.sb-collapsed aside{margin-left:0}
+  body.sb-open .scrim{display:block;position:fixed;inset:0;background:rgba(20,20,25,.35);z-index:30}
+  .msg-user{max-width:92%}
+}
 """
 
 APP_HTML = r"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AGO CODE HARNESS</title><link rel="icon" href="__BASE__/logo.png"><style>__STYLE__</style></head><body>
-<header><img class="logo" src="__BASE__/logo.png" alt=""><h1>AGO CODE HARNESS</h1><span>free モデルだけで回すコーディングエージェント</span>
-<div class="sp"></div><span id="who"></span><a href="__BASE__/settings">設定</a><a href="__BASE__/auth/logout" id="logout" style="display:none">ログアウト</a></header>
-<main id="app">読み込み中…</main>
+<div class="layout">
+<aside id="sidebar">
+  <div class="side-head"><img src="__BASE__/logo.png" alt=""><div>
+  <strong>AGO CODE HARNESS</strong><span>free モデルだけで回す</span></div></div>
+  <nav>
+    <button class="nav-item" data-nav="/">ダッシュボード</button>
+    <div class="side-label">プロジェクト</div>
+    <div id="side-projects"></div>
+    <button class="nav-item" data-nav="/settings">設定</button>
+  </nav>
+  <div class="side-foot"><span id="who"></span><span style="flex:1"></span>
+  <a href="__BASE__/auth/logout" id="logout" class="hidden">ログアウト</a></div>
+</aside>
+<div class="scrim" id="scrim"></div>
+<div class="main-wrap">
+  <div class="topbar"><button class="burger" id="burger" aria-label="メニュー">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button><span class="ttl" id="view-title">AGO CODE HARNESS</span><div class="sp"></div><span id="top-who"></span></div>
+  <main id="app">読み込み中…</main>
+</div>
+</div>
+<datalist id="models"></datalist>
 <script>
 const BASE="__BASE__";
 const $=s=>document.querySelector(s);
@@ -64,34 +148,75 @@ async function api(path, opts={}){
   if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
   return j;
 }
-let ME=null, CFG=null;
+function escapeHtml(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function fmtTime(ts){if(!ts) return "";const d=new Date(ts*1000);
+  return (d.getMonth()+1)+"/"+d.getDate()+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
+function prLinks(r){try{const u=JSON.parse(r.pr_urls||"[]");if(u.length) return u}catch(e){}
+  return r.pr_url?[r.pr_url]:[]}
+let ME=null, CFG=null, PROJECTS=[], REPOS=[], pollTimer=null, curProject=null, focusRun=null;
+
 async function boot(){
   ME=await api("/api/me");
   if(!ME.user){
-    $("#app").innerHTML=`<section class="card"><h2>ログイン</h2>
-    <p class="mut">利用には Discord ログインが必要です。</p>
+    document.body.classList.add("logged-out");
+    $("#app").innerHTML=`<section class="card login-card">
+    <img src="__BASE__/logo.png" alt="">
+    <h2 style="margin:0">AGO CODE HARNESS</h2>
+    <p class="mut" style="margin:0">free モデルだけで回すコーディングエージェント。<br>利用には Discord ログインが必要です。</p>
     <a class="btn" href="__BASE__/auth/discord">Discord でログイン</a>
-    ${ME.dev_login?'<p style="margin-top:12px"><a class="btn sub" href="__BASE__/auth/dev">開発用ログイン（テスト環境）</a></p>':""}
+    ${ME.dev_login?'<a class="btn sub" href="__BASE__/auth/dev">開発用ログイン（テスト環境）</a>':""}
     </section>`;
     return;
   }
-  $("#who").textContent=ME.user.username+(ME.github?(" / GitHub: "+ME.github):"");
-  $("#logout").style.display="";
+  $("#who").textContent=ME.user.username;
+  $("#top-who").textContent=ME.user.username+(ME.github?(" / GitHub: "+ME.github):"");
+  $("#logout").classList.remove("hidden");
   CFG=(await api("/api/config")).config;
+  PROJECTS=(await api("/api/projects")).projects;
+  renderSidebar();
   route();
 }
-function route(){
+function renderSidebar(){
+  $("#side-projects").innerHTML=PROJECTS.map(p=>
+    `<button class="nav-item" data-nav="/project/${p.id}"><span class="nm">${escapeHtml(p.name)}</span>
+     <span class="badge">${(p.repos||[]).length>1?("×"+p.repos.length):(p.source==="github"?"repo":"blank")}</span></button>`).join("")
+     ||'<div class="mut" style="padding:2px 10px">まだありません</div>';
   const p=location.pathname.slice(BASE.length)||"/";
+  document.querySelectorAll(".nav-item").forEach(el=>{
+    el.classList.toggle("active", el.dataset.nav===p);
+    el.onclick=()=>navigate(el.dataset.nav);
+  });
+}
+function navigate(path){
+  history.pushState(null,"",BASE+path);
+  document.body.classList.remove("sb-open");
+  route();
+}
+window.onpopstate=()=>route();
+function route(){
+  clearTimeout(pollTimer); curProject=null;
+  const p=location.pathname.slice(BASE.length)||"/";
+  document.querySelectorAll(".nav-item").forEach(el=>el.classList.toggle("active", el.dataset.nav===p));
   if(p.startsWith("/project/")) return viewProject(p.split("/")[2]);
   if(p.startsWith("/run/")) return viewRun(p.split("/")[2]);
+  if(p==="/settings") return viewSettings();
   return viewDashboard();
 }
+$("#burger").onclick=()=>{
+  if(window.innerWidth<=860) document.body.classList.toggle("sb-open");
+  else document.body.classList.toggle("sb-collapsed");
+};
+$("#scrim").onclick=()=>document.body.classList.remove("sb-open");
+
+/* ---------- dashboard ---------- */
 async function viewDashboard(){
-  const projects=(await api("/api/projects")).projects;
-  const repos=ME.github?(await api("/api/github/repos").catch(()=>({repos:[]}))).repos:[];
+  $("#view-title").textContent="ダッシュボード";
+  if(ME.github&&!REPOS.length){
+    REPOS=(await api("/api/github/repos").catch(()=>({repos:[]}))).repos;
+  }
   $("#app").innerHTML=`
   <section class="card"><h2>GitHub 連携</h2>
-  ${ME.github?`<p class="mut">接続中: <strong style="color:var(--tx)">${ME.github}</strong> — リポジトリをプロジェクトとして開けます。</p>`
+  ${ME.github?`<p class="mut">接続中: <strong style="color:var(--tx)">${escapeHtml(ME.github)}</strong> — リポジトリをプロジェクトとして開けます（複数選択可）。</p>`
   :`<p class="mut">GitHub を接続すると、自分のリポジトリでタスクを実行して PR まで作れます。</p>
     <a class="btn" href="__BASE__/auth/github">GitHub を接続</a>`}
   </section>
@@ -102,119 +227,153 @@ async function viewDashboard(){
       <option value="blank">空のプロジェクト</option>
       ${ME.github?'<option value="github">GitHub リポジトリ</option>':""}
     </select></div>
-    ${ME.github?`<div><label>リポジトリ</label><select id="np-repo">${repos.map(r=>`<option value="${r.full_name}">${r.full_name}${r.private?" (private)":""}</option>`).join("")}</select></div>`:""}
   </div>
-  <div class="row" style="margin-top:10px"><button id="np-btn">作成</button><span class="mut" id="np-msg"></span></div>
+  ${ME.github?`<div id="np-repos" class="hidden" style="margin-top:10px">
+    <label>リポジトリ（複数選択可・最大5つ） <span id="np-count"></span></label>
+    <input id="np-filter" placeholder="絞り込み" style="margin-bottom:6px">
+    <div class="repo-list" id="np-list"></div></div>`:""}
+  <div class="row" style="margin-top:12px"><button id="np-btn">作成</button><span class="mut" id="np-msg"></span></div>
   </section>
   <section class="card"><h2>プロジェクト</h2>
-  ${projects.length?projects.map(p=>`<div class="item"><a href="__BASE__/project/${p.id}">${p.name}</a>
-    <span class="badge">${p.source==="github"?p.github_full_name:"blank"}</span></div>`).join(""):'<p class="mut">まだありません。</p>'}
+  ${PROJECTS.length?PROJECTS.map(p=>`<div class="item"><a href="__BASE__/project/${p.id}" data-go="/project/${p.id}">${escapeHtml(p.name)}</a>
+    ${(p.repos||[]).map(r=>`<span class="badge">${escapeHtml(r)}</span>`).join(" ")||'<span class="badge">blank</span>'}</div>`).join(""):'<p class="mut">まだありません。</p>'}
   </section>`;
+  document.querySelectorAll("[data-go]").forEach(a=>a.onclick=e=>{e.preventDefault();navigate(a.dataset.go)});
+  const src=$("#np-source"), box=$("#np-repos");
+  const drawRepos=()=>{
+    const q=($("#np-filter").value||"").toLowerCase();
+    $("#np-list").innerHTML=REPOS.filter(r=>r.full_name.toLowerCase().includes(q)).map(r=>
+      `<label class="repo-item"><input type="checkbox" class="np-repo" value="${escapeHtml(r.full_name)}">
+       <span>${escapeHtml(r.full_name)}${r.private?" (private)":""}</span></label>`).join("");
+    document.querySelectorAll(".np-repo").forEach(c=>c.onchange=()=>{
+      const n=document.querySelectorAll(".np-repo:checked").length;
+      $("#np-count").textContent=n?("— "+n+"件選択中"):"";
+    });
+  };
+  if(src&&box){
+    src.onchange=()=>{box.classList.toggle("hidden",src.value!=="github"); if(src.value==="github") drawRepos()};
+    $("#np-filter").oninput=()=>{const checked=new Set([...document.querySelectorAll(".np-repo:checked")].map(c=>c.value));
+      drawRepos(); document.querySelectorAll(".np-repo").forEach(c=>{if(checked.has(c.value)){c.checked=true}});
+      const n=document.querySelectorAll(".np-repo:checked").length;
+      $("#np-count").textContent=n?("— "+n+"件選択中"):"";};
+  }
   $("#np-btn").onclick=async()=>{
-    const body={name:$("#np-name").value||"project",source:$("#np-source").value};
-    if(body.source==="github") body.github_full_name=$("#np-repo").value;
-    $("#np-msg").textContent="作成中…";
+    const body={name:$("#np-name").value||"project",source:src.value};
+    if(body.source==="github"){
+      body.github_full_names=[...document.querySelectorAll(".np-repo:checked")].map(c=>c.value);
+      if(!body.github_full_names.length){$("#np-msg").textContent="リポジトリを選んでください";return}
+    }
+    $("#np-msg").textContent="作成中…（clone には少し時間がかかります）";
     try{const j=await api("/api/projects",{method:"POST",body:JSON.stringify(body)});
-      location.href=BASE+"/project/"+j.project.id;
+      PROJECTS=(await api("/api/projects")).projects; renderSidebar();
+      navigate("/project/"+j.project.id);
     }catch(e){$("#np-msg").textContent="エラー: "+e.message}
   };
 }
-async function viewProject(id){
+
+/* ---------- project (chat) ---------- */
+function statusBadge(r){return `<span class="dot ${r.status}"></span>${r.status}`}
+function exchangeHtml(r, project){
+  const links=prLinks(r);
+  const canShip=project.source==="github"&&r.status==="done"&&!links.length;
+  return `<div class="exch" id="exch-${r.id}">
+  <div class="u-wrap"><div class="msg-user">${escapeHtml(r.task)}</div>
+  <div class="msg-meta">${escapeHtml(r.profile)} / ${escapeHtml(r.mode)} ・ ${fmtTime(r.created_at)}</div></div>
+  <div class="msg-ai">
+    <div class="status-line">${statusBadge(r)}${r.branch?`<span>branch: ${escapeHtml(r.branch)}</span>`:""}
+    ${links.map((u,i)=>`<a href="${u}" target="_blank" rel="noopener">PR${links.length>1?" "+(i+1):""} を開く</a>`).join("")}</div>
+    ${r.final_text?`<div class="body">${escapeHtml(r.final_text)}</div>`:
+      r.status==="queued"?'<div class="mut">キュー待ちです…</div>':
+      r.status==="running"?'<div class="mut">実行中…</div>':""}
+    ${r.error?`<div class="err">${escapeHtml(r.error)}</div>`:""}
+    <div class="row">
+      <button class="sub small" data-detail="log" data-run="${r.id}">ログ</button>
+      <button class="sub small" data-detail="diff" data-run="${r.id}">diff</button>
+      ${canShip?`<button class="small" data-ship="${r.id}">この内容で PR を作る</button><span class="mut" data-shipmsg="${r.id}"></span>`:""}
+    </div>
+    <div class="hidden" data-detailbox="${r.id}"></div>
+  </div></div>`;
+}
+async function viewProject(id, keepDraft){
   const j=await api("/api/projects/"+id);
-  const p=j.project, runs=j.runs;
-  const profiles=["main",...CFG.subagents.filter(s=>s.enabled).map(s=>s.name)];
+  const p=j.project, runs=[...j.runs].sort((a,b)=>a.created_at-b.created_at);
+  curProject=p;
+  $("#view-title").textContent=p.name;
+  const draft=keepDraft?($("#task")?$("#task").value:""):"";
+  const nearBottom=(window.innerHeight+window.scrollY)>=(document.body.scrollHeight-240);
   $("#app").innerHTML=`
-  <section class="card"><h2>${p.name}</h2>
-  <p class="mut">${p.source==="github"?("GitHub: "+p.github_full_name):"空のプロジェクト（git 初期化済み）"}</p>
-  <div><label>タスク</label><textarea id="task" placeholder="例: calc.py の add のバグを直してテストを通して"></textarea></div>
-  <div class="grid" style="margin-top:8px">
-    <div><label>プロファイル</label><select id="profile">${profiles.map(n=>`<option>${n}</option>`).join("")}</select></div>
-    <div><label>モード</label><select id="mode">
-      <option value="plan">plan（計画のみ）</option>
-      <option value="accept-edits" selected>accept-edits</option>
-      <option value="auto">auto</option></select></div>
+  <div class="row" style="gap:6px">${(p.repos||[]).map(r=>`<span class="badge">${escapeHtml(r)}</span>`).join("")||'<span class="badge">blank</span>'}
+  <span class="mut">${runs.length} 件の実行</span></div>
+  <div class="thread" id="thread">
+  ${runs.length?runs.map(r=>exchangeHtml(r,p)).join(""):'<p class="mut">まだ実行がありません。下の入力欄からタスクを送ってください。</p>'}
   </div>
-  <div class="row" style="margin-top:10px"><button id="run-btn">実行する</button><span class="mut" id="run-msg"></span></div>
-  </section>
-  <section class="card"><h2>実行履歴</h2><div id="runs">
-  ${runs.length?runs.map(r=>`<div class="item"><a href="__BASE__/run/${r.id}">${String(r.task).slice(0,80)}</a>
-    <span class="badge">${r.status}</span> <span class="badge">${r.profile}/${r.mode}</span>
-    ${r.pr_url?`<a href="${r.pr_url}" style="color:var(--acc)">PR</a>`:""}</div>`).join(""):'<p class="mut">まだありません。</p>'}
-  </div></section>`;
-  $("#run-btn").onclick=async()=>{
+  <div class="composer">
+    <textarea id="task" placeholder="タスクを入力（例: calc.py の add のバグを直してテストを通して）">${escapeHtml(draft)}</textarea>
+    <div class="ctl">
+      <select id="profile">${["main",...CFG.subagents.filter(s=>s.enabled).map(s=>s.name)].map(n=>`<option>${escapeHtml(n)}</option>`).join("")}</select>
+      <select id="mode"><option value="plan">plan（計画のみ）</option>
+      <option value="accept-edits" selected>accept-edits</option><option value="auto">auto</option></select>
+      <span class="mut" id="run-msg"></span>
+      <button class="send" id="run-btn">実行する</button>
+    </div>
+  </div>`;
+  document.querySelectorAll("[data-detail]").forEach(b=>b.onclick=()=>toggleDetail(b));
+  document.querySelectorAll("[data-ship]").forEach(b=>b.onclick=()=>shipRun(b.dataset.ship));
+  $("#run-btn").onclick=sendRun;
+  $("#task").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)) sendRun()});
+  if(focusRun){const el=document.getElementById("exch-"+focusRun); if(el) el.scrollIntoView({block:"center"}); focusRun=null}
+  else if(nearBottom||!keepDraft) window.scrollTo(0,document.body.scrollHeight);
+  if(runs.some(r=>r.status==="queued"||r.status==="running"))
+    pollTimer=setTimeout(()=>viewProject(id,true),2500);
+  async function sendRun(){
     const task=$("#task").value.trim(); if(!task) return;
     $("#run-msg").textContent="投入中…";
-    try{const r=await api("/api/projects/"+id+"/runs",{method:"POST",
+    try{await api("/api/projects/"+id+"/runs",{method:"POST",
       body:JSON.stringify({task,profile:$("#profile").value,mode:$("#mode").value})});
-      location.href=BASE+"/run/"+r.job.id;
+      $("#task").value=""; viewProject(id);
     }catch(e){$("#run-msg").textContent="エラー: "+e.message}
-  };
-  if(runs.some(r=>r.status==="queued"||r.status==="running")) setTimeout(()=>viewProject(id),4000);
+  }
+}
+async function toggleDetail(btn){
+  const id=btn.dataset.run, kind=btn.dataset.detail;
+  const box=document.querySelector(`[data-detailbox="${id}"]`);
+  if(!box.classList.contains("hidden")&&box.dataset.kind===kind){box.classList.add("hidden");return}
+  box.dataset.kind=kind; box.innerHTML='<p class="mut">読み込み中…</p>'; box.classList.remove("hidden");
+  try{const j=await api("/api/runs/"+id);
+    const text=kind==="log"?(j.log||"(ログなし)"):(j.diff||"(diff なし)");
+    box.innerHTML=`<pre>${escapeHtml(text)}</pre>`;
+  }catch(e){box.innerHTML=`<p class="err">${escapeHtml(e.message)}</p>`}
+}
+async function shipRun(id){
+  const msg=document.querySelector(`[data-shipmsg="${id}"]`);
+  msg.textContent="出荷ゲート実行中…";
+  try{const s=await api("/api/runs/"+id+"/ship",{method:"POST",body:"{}"});
+    msg.innerHTML=(s.pr_urls||[s.pr_url]).map((u,i)=>`<a href="${u}" target="_blank" rel="noopener">PR${(s.pr_urls||[]).length>1?" "+(i+1):""}</a>`).join(" ");
+    const btn=document.querySelector(`[data-ship="${id}"]`); if(btn) btn.remove();
+  }catch(e){msg.textContent="エラー: "+e.message}
 }
 async function viewRun(id){
-  const j=await api("/api/runs/"+id);
-  const r=j.job;
-  $("#app").innerHTML=`
-  <section class="card"><h2>実行: ${String(r.task).slice(0,100)}</h2>
-  <p class="mut">状態: <strong style="color:var(--tx)">${r.status}</strong> / ${r.profile} / ${r.mode}
-  ${r.branch?(" / branch: "+r.branch):""}</p>
-  ${r.final_text?`<h3>結果</h3><pre>${escapeHtml(r.final_text)}</pre>`:""}
-  ${r.error?`<h3>エラー</h3><pre>${escapeHtml(r.error)}</pre>`:""}
-  <h3>ログ</h3><pre id="log">${escapeHtml(j.log||"")}</pre>
-  ${j.diff?`<h3>diff</h3><pre>${escapeHtml(j.diff)}</pre>`:""}
-  <div class="row">
-  ${r.pr_url?`<a class="btn" href="${r.pr_url}">PR を開く</a>`
-    :(r.status==="done"&&j.diff?`<button id="ship">この内容で PR を作る</button><span class="mut" id="ship-msg"></span>`:"")}
-  <a class="btn sub" href="__BASE__/project/${r.project_id}">プロジェクトへ戻る</a></div>
-  </section>`;
-  const ship=$("#ship");
-  if(ship) ship.onclick=async()=>{
-    $("#ship-msg").textContent="出荷ゲート実行中…";
-    try{const s=await api("/api/runs/"+id+"/ship",{method:"POST",body:"{}"});
-      location.href=s.pr_url;
-    }catch(e){$("#ship-msg").textContent="エラー: "+e.message}
-  };
-  if(r.status==="queued"||r.status==="running") setTimeout(()=>viewRun(id),2500);
+  const j=await api("/api/runs/"+id).catch(()=>null);
+  if(!j){$("#app").innerHTML='<p class="mut">実行が見つかりません。</p>';return}
+  focusRun=id;
+  history.replaceState(null,"",BASE+"/project/"+j.job.project_id);
+  viewProject(j.job.project_id);
 }
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-boot().catch(e=>{$("#app").textContent="読み込みエラー: "+e.message});
-</script></body></html>
-"""
 
-SETTINGS_HTML = r"""<!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AGO CODE HARNESS — 設定</title><link rel="icon" href="__BASE__/logo.png"><style>__STYLE__</style></head><body>
-<header><img class="logo" src="__BASE__/logo.png" alt=""><h1>AGO CODE HARNESS — 設定</h1><div class="sp"></div><a href="__BASE__/">ダッシュボードへ</a></header>
-<main>
-<section class="card"><h2>メインエージェント</h2><div id="main-form"></div></section>
-<section class="card"><div class="subhead"><h2>サブエージェント</h2>
-<button class="sub" id="add-sub">＋ 追加</button></div><div id="subs"></div></section>
-<section class="card"><h2>全体設定</h2><div class="grid">
-<div><label>サブエージェント並行数</label><input type="number" id="set-parallelism" min="1" max="8"></div>
-<div><label>同一エラー打ち切り回数</label><input type="number" id="set-sameerr" min="1" max="10"></div>
-<div><label>コマンドタイムアウト（秒）</label><input type="number" id="set-timeout" min="10" max="600"></div>
-<div><label class="chk"><input type="checkbox" id="set-web"> Web検索を有効にする</label></div>
-</div></section>
-<div class="row"><button id="save">設定を保存</button><span class="mut" id="save-msg"></span></div>
-</main>
-<datalist id="models"></datalist>
-<script>
+/* ---------- settings ---------- */
 const ALL_TOOLS=["list_files","read_file","write_file","edit_file","search_code","run_command","web_search","web_fetch"];
-let CFG=null, MODELS=[];
-const BASE="__BASE__";
-const $=id=>document.getElementById(id);
+let MODELS=[];
 function profileForm(p, prefix){
   const tools=ALL_TOOLS.map(t=>`<label><input type="checkbox" data-p="${prefix}" data-k="tool:${t}" ${p.tools.includes(t)?"checked":""}>${t}</label>`).join("");
   return `<div class="grid">
-  <div><label>名前</label><input data-p="${prefix}" data-k="name" value="${p.name||""}"></div>
-  <div><label>役割</label><input data-p="${prefix}" data-k="role" value="${p.role||""}"></div>
-  <div><label>モデル（free のみ）</label><input data-p="${prefix}" data-k="model" list="models" value="${p.model||""}"></div>
+  <div><label>名前</label><input data-p="${prefix}" data-k="name" value="${escapeHtml(p.name||"")}"></div>
+  <div><label>役割</label><input data-p="${prefix}" data-k="role" value="${escapeHtml(p.role||"")}"></div>
+  <div><label>モデル（free のみ）</label><input data-p="${prefix}" data-k="model" list="models" value="${escapeHtml(p.model||"")}"></div>
   <div><label>最大ステップ</label><input type="number" data-p="${prefix}" data-k="max_steps" value="${p.max_steps||40}"></div>
   <div><label>max_tokens</label><input type="number" data-p="${prefix}" data-k="max_tokens" value="${p.max_tokens||4096}"></div>
   <div><label class="chk"><input type="checkbox" data-p="${prefix}" data-k="enabled" ${p.enabled?"checked":""}> 有効</label></div>
   <div style="grid-column:1/-1"><label>使用ツール</label><div class="tools">${tools}</div></div>
-  <div style="grid-column:1/-1"><label>追加 system prompt</label><textarea data-p="${prefix}" data-k="system_prompt_extra">${p.system_prompt_extra||""}</textarea></div>
+  <div style="grid-column:1/-1"><label>追加 system prompt</label><textarea data-p="${prefix}" data-k="system_prompt_extra">${escapeHtml(p.system_prompt_extra||"")}</textarea></div>
   </div>`;
 }
 function readProfile(prefix){
@@ -225,43 +384,53 @@ function readProfile(prefix){
     max_tokens:+get("max_tokens").value||4096, tools,
     system_prompt_extra:get("system_prompt_extra").value};
 }
-function render(){
-  $("main-form").innerHTML=profileForm(CFG.main,"main");
-  $("subs").innerHTML=CFG.subagents.map((s,i)=>`<div class="card" style="margin-bottom:10px">
-    <div class="subhead"><strong>${s.name||("sub"+i)}</strong>
-    <button class="danger" onclick="delSub(${i})">削除</button></div>${profileForm(s,"sub"+i)}</div>`).join("");
-  $("set-parallelism").value=CFG.settings.parallelism;
-  $("set-sameerr").value=CFG.settings.same_error_limit;
-  $("set-timeout").value=CFG.settings.command_timeout;
-  $("set-web").checked=CFG.settings.web_search_enabled;
+function viewSettings(){
+  $("#view-title").textContent="設定";
+  $("#app").innerHTML=`
+  <section class="card"><h2>メインエージェント</h2><div id="main-form"></div></section>
+  <section class="card"><div class="subhead"><h2>サブエージェント</h2>
+  <button class="sub" id="add-sub">＋ 追加</button></div><div id="subs"></div></section>
+  <section class="card"><h2>全体設定</h2><div class="grid">
+  <div><label>サブエージェント並行数</label><input type="number" id="set-parallelism" min="1" max="8"></div>
+  <div><label>同一エラー打ち切り回数</label><input type="number" id="set-sameerr" min="1" max="10"></div>
+  <div><label>コマンドタイムアウト（秒）</label><input type="number" id="set-timeout" min="10" max="600"></div>
+  <div><label class="chk"><input type="checkbox" id="set-web"> Web検索を有効にする</label></div>
+  </div></section>
+  <div class="row"><button id="save">設定を保存</button><span class="mut" id="save-msg"></span></div>`;
+  const $id=id=>document.getElementById(id);
+  const render=()=>{
+    $id("main-form").innerHTML=profileForm(CFG.main,"main");
+    $id("subs").innerHTML=CFG.subagents.map((s,i)=>`<div class="card" style="margin-bottom:10px;box-shadow:none">
+      <div class="subhead"><strong>${escapeHtml(s.name||("sub"+i))}</strong>
+      <button class="danger" data-del="${i}">削除</button></div>${profileForm(s,"sub"+i)}</div>`).join("");
+    document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{collect();CFG.subagents.splice(+b.dataset.del,1);render()});
+    $id("set-parallelism").value=CFG.settings.parallelism;
+    $id("set-sameerr").value=CFG.settings.same_error_limit;
+    $id("set-timeout").value=CFG.settings.command_timeout;
+    $id("set-web").checked=CFG.settings.web_search_enabled;
+  };
+  const collect=()=>{
+    CFG.main=readProfile("main");
+    CFG.subagents=CFG.subagents.map((s,i)=>readProfile("sub"+i));
+    CFG.settings.parallelism=+$id("set-parallelism").value||3;
+    CFG.settings.same_error_limit=+$id("set-sameerr").value||3;
+    CFG.settings.command_timeout=+$id("set-timeout").value||120;
+    CFG.settings.web_search_enabled=$id("set-web").checked;
+  };
+  $id("add-sub").onclick=()=>{collect();CFG.subagents.push({name:"sub"+(CFG.subagents.length+1),role:"",model:MODELS[0]||"glm-5.3-flash",enabled:true,max_steps:20,max_tokens:4096,tools:[...ALL_TOOLS],system_prompt_extra:""});render()};
+  $id("save").onclick=async()=>{collect();
+    const r=await fetch(BASE+"/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({config:CFG})});
+    const j=await r.json();$id("save-msg").textContent=r.ok?"保存しました":("エラー: "+j.error)};
+  render();
+  if(!MODELS.length) api("/api/models").then(j=>{
+    MODELS=(j.models||[]).map(m=>m.id);
+    $("#models").innerHTML=MODELS.map(id=>`<option value="${id}">`).join("");
+  }).catch(()=>{});
 }
-function delSub(i){collect();CFG.subagents.splice(i,1);render()}
-function collect(){
-  CFG.main=readProfile("main");
-  CFG.subagents=CFG.subagents.map((s,i)=>readProfile("sub"+i));
-  CFG.settings.parallelism=+$("set-parallelism").value||3;
-  CFG.settings.same_error_limit=+$("set-sameerr").value||3;
-  CFG.settings.command_timeout=+$("set-timeout").value||120;
-  CFG.settings.web_search_enabled=$("set-web").checked;
-}
-$("add-sub").onclick=()=>{collect();CFG.subagents.push({name:"sub"+(CFG.subagents.length+1),role:"",model:MODELS[0]||"glm-5.3-flash",enabled:true,max_steps:20,max_tokens:4096,tools:[...ALL_TOOLS],system_prompt_extra:""});render()};
-$("save").onclick=async()=>{collect();
-  const r=await fetch(BASE+"/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({config:CFG})});
-  const j=await r.json();$("save-msg").textContent=r.ok?"保存しました":("エラー: "+j.error)};
-(async()=>{
-  const r=await fetch(BASE+"/api/config");const j=await r.json();CFG=j.config;render();
-  try{const mr=await fetch(BASE+"/api/models");const mj=await mr.json();
-    MODELS=(mj.models||[]).map(m=>m.id);
-    $("models").innerHTML=MODELS.map(id=>`<option value="${id}">`).join("");
-  }catch(e){}
-})();
+boot().catch(e=>{$("#app").textContent="読み込みエラー: "+e.message});
 </script></body></html>
 """
 
 
 def app_html(base: str = "") -> str:
     return APP_HTML.replace("__STYLE__", STYLE).replace("__BASE__", base)
-
-
-def settings_html(base: str = "") -> str:
-    return SETTINGS_HTML.replace("__STYLE__", STYLE).replace("__BASE__", base)
