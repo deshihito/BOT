@@ -278,7 +278,10 @@ class AIToolsCog(commands.Cog):
         if _is_miq_trigger(message, self.bot.user):
             return
         if not _enabled():
-            return await message.reply("fastoolerは現在停止中です。", mention_author=False)
+            # メンション面は ai_chat（Haiku会話）が担うため、停止中でも
+            # メンションには返信しない。停止の通知は !aitools status と
+            # 稼働状態パネルに残す（メンションのたびに二重返信になるのを防ぐ）。
+            return
         invoker = _resolve_invoker(message, self.bot.user)
         if invoker is None:
             return await message.reply(

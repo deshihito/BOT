@@ -95,6 +95,7 @@ from core.general.entry import *  # noqa: F401,F403
 _FEATURE_MODULES = (
     ("ai", "core.general.ai.cog"),
     ("ai_tools", "core.general.ai_tools.cog"),
+    ("ai_chat", "core.general.ai_chat.cog"),
     ("circulation", "core.general.circulation.cog"),
     ("commentgacha", "core.general.commentgacha.cog"),
     ("d1_test", "core.general.d1_test.cog"),
