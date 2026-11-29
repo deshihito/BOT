@@ -1,44 +1,58 @@
 """HTML pages for the Web app (single-page shell + settings page)."""
 
 STYLE = """
-:root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--tx:#e8eaf0;--mut:#9aa3b2;--acc:#5ea8ff}
+:root{--bg:#f6f6f3;--card:#ffffff;--line:#e7e4de;--tx:#1b1b1f;--mut:#76736c;
+--acc:#e0531f;--ink:#17171c;--soft:#f1f0ec;--shadow:0 1px 2px rgba(27,27,31,.05),0 4px 16px rgba(27,27,31,.05)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);
-font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif}
-header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:center}
-header h1{font-size:17px;margin:0}header a{color:var(--acc);text-decoration:none;font-size:13px}
+font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;
+-webkit-font-smoothing:antialiased}
+header{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.86);
+backdrop-filter:blur(10px);padding:10px 20px;border-bottom:1px solid var(--line);
+display:flex;gap:10px;align-items:center}
+header .logo{width:30px;height:30px;border-radius:9px;display:block}
+header h1{font-size:15px;font-weight:650;margin:0;letter-spacing:.02em}
+header a{color:var(--tx);text-decoration:none;font-size:13px;background:var(--soft);
+border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+header a:hover{background:#e9e7e1}
 header .sp{flex:1}header span{color:var(--mut);font-size:12px}
-main{max-width:980px;margin:0 auto;padding:16px;display:grid;gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
-.card h2{margin:0 0 12px;font-size:15px}
+main{max-width:920px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;
+padding:18px 20px;box-shadow:var(--shadow)}
+.card h2{margin:0 0 12px;font-size:15px;font-weight:650}
+.card h3{font-size:13px;margin:16px 0 8px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
-label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
-input,select,textarea{width:100%;background:#0c0e12;color:var(--tx);border:1px solid var(--line);
-border-radius:6px;padding:8px;font-size:13px}
-textarea{min-height:64px;resize:vertical}
-button,.btn{background:var(--acc);color:#06121f;border:0;border-radius:6px;padding:9px 16px;
-font-weight:600;cursor:pointer;font-size:13px;text-decoration:none;display:inline-block}
-button.sub,.btn.sub{background:#242a36;color:var(--tx)}
-button.danger{background:#3a2430;color:#ff9db0}
+label{display:block;font-size:12px;color:var(--mut);margin-bottom:5px}
+input,select,textarea{width:100%;background:#fff;color:var(--tx);border:1px solid var(--line);
+border-radius:12px;padding:9px 12px;font-size:13px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:#c9c4b8;box-shadow:0 0 0 3px rgba(224,83,31,.14)}
+textarea{min-height:72px;resize:vertical}
+button,.btn{background:var(--ink);color:#fff;border:1px solid var(--ink);border-radius:999px;
+padding:9px 18px;font-weight:600;cursor:pointer;font-size:13px;text-decoration:none;display:inline-block}
+button:hover,.btn:hover{opacity:.88}
+button.sub,.btn.sub{background:#fff;color:var(--tx);border:1px solid var(--line)}
+button.danger{background:#fdf0ef;color:#b3261e;border:1px solid #f3d4d1}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .mut{color:var(--mut);font-size:12px}
-pre{background:#0c0e12;border:1px solid var(--line);border-radius:6px;padding:10px;
-max-height:420px;overflow:auto;font-size:12px;white-space:pre-wrap}
-.item{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px}
+pre{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;
+max-height:420px;overflow:auto;font-size:12px;white-space:pre-wrap;line-height:1.55}
+.item{border:1px solid var(--line);border-radius:14px;padding:11px 14px;margin-bottom:8px;background:#fff}
+.item:hover{border-color:#d8d4cb}
 .item a{color:var(--tx);text-decoration:none;font-weight:600}
-.badge{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:2px 8px;color:var(--mut)}
+.badge{font-size:11px;background:var(--soft);border-radius:99px;padding:2px 9px;color:var(--mut)}
 .tools{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px}
 .tools label{display:flex;gap:4px;align-items:center;color:var(--tx);margin:0}
 .tools input{width:auto}
 .subhead{display:flex;justify-content:space-between;align-items:center}
 .chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--tx)}
 .chk input{width:auto}
+a{color:var(--acc)}
 """
 
 APP_HTML = r"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AGO CODE HARNESS</title><style>__STYLE__</style></head><body>
-<header><h1>AGO CODE HARNESS</h1><span>free モデルだけで回すコーディングエージェント</span>
+<title>AGO CODE HARNESS</title><link rel="icon" href="__BASE__/logo.png"><style>__STYLE__</style></head><body>
+<header><img class="logo" src="__BASE__/logo.png" alt=""><h1>AGO CODE HARNESS</h1><span>free モデルだけで回すコーディングエージェント</span>
 <div class="sp"></div><span id="who"></span><a href="__BASE__/settings">設定</a><a href="__BASE__/auth/logout" id="logout" style="display:none">ログアウト</a></header>
 <main id="app">読み込み中…</main>
 <script>
@@ -170,8 +184,8 @@ boot().catch(e=>{$("#app").textContent="読み込みエラー: "+e.message});
 SETTINGS_HTML = r"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AGO CODE HARNESS — 設定</title><style>__STYLE__</style></head><body>
-<header><h1>AGO CODE HARNESS — 設定</h1><div class="sp"></div><a href="__BASE__/">ダッシュボードへ</a></header>
+<title>AGO CODE HARNESS — 設定</title><link rel="icon" href="__BASE__/logo.png"><style>__STYLE__</style></head><body>
+<header><img class="logo" src="__BASE__/logo.png" alt=""><h1>AGO CODE HARNESS — 設定</h1><div class="sp"></div><a href="__BASE__/">ダッシュボードへ</a></header>
 <main>
 <section class="card"><h2>メインエージェント</h2><div id="main-form"></div></section>
 <section class="card"><div class="subhead"><h2>サブエージェント</h2>

@@ -448,6 +448,11 @@ def make_handler(app: WebApp):
                 token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
                 code, body = app.gateway.handle_models(token)
                 return self._json(code, body)
+            if path == "/logo.png":
+                logo = ROOT / "assets" / "logo.png"
+                if logo.exists():
+                    return self._send(200, logo.read_bytes(), "image/png")
+                return self._send(404, b"not found", "text/plain")
             if path in ("/", "/dashboard") or path.startswith("/project/") or path.startswith("/run/"):
                 return self._send(200, app_html(app.base_path).encode())
             if path == "/settings":
