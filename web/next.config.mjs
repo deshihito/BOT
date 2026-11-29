@@ -34,6 +34,11 @@ const nextConfig = {
     return [
       { source: "/tact-aim", destination: "http://localhost:8765/tact-aim/" },
       { source: "/tact-aim/:path*", destination: "http://localhost:8765/tact-aim/:path*" },
+      // AGO CODE HARNESS（code-harness/ の Python サービス :8770）を
+      // /code の独立パスで公開する中継。TACT-AIM と同じ方式で、相手側は
+      // AGO_WEB_BASE_PATH=/code で自パスを認識している。
+      { source: "/code", destination: "http://localhost:8770/code/" },
+      { source: "/code/:path*", destination: "http://localhost:8770/code/:path*" },
     ];
   },
   // /games 配下だけは Discord アクティビティ（iframe 埋め込み）から開けるよう、
