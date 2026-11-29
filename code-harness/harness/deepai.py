@@ -31,6 +31,8 @@ from pathlib import Path
 BASE = "https://api.deepai.org/deepai_code"
 HOSTS = ["api.deepai.org"]
 LANE_CANDIDATES = ("4", "5", "6", "8", "12", "3", "2")
+# Used only when a model's catalog entry has no parseable maxTokens.
+FALLBACK_MAX_TOKENS = 16384
 
 
 class DeepAIError(RuntimeError):
@@ -207,10 +209,26 @@ class DeepAIClient:
                     "AGO CODE HARNESS is free-only")
         raise NotFreeModelError(f"{model} not found in catalog; refusing (fail closed)")
 
+    def model_max_tokens(self, model: str) -> int | None:
+        """The model's own output cap from the catalog (`maxTokens`)."""
+        for m in self.catalog():
+            if m.get("id") == model:
+                try:
+                    value = int(str(m.get("maxTokens")).strip())
+                except (TypeError, ValueError):
+                    return None
+                return value if value > 0 else None
+        return None
+
     # -- chat ------------------------------------------------------------------
     def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None,
-             max_tokens: int = 4096, tool_choice: str = "auto") -> dict:  # noqa: D102
+             max_tokens: int | None = None, tool_choice: str = "auto") -> dict:  # noqa: D102
         self.ensure_free(model)
+        if max_tokens is None:
+            # No per-profile output cap (user decision 2026-11-30): ask for
+            # (nearly) the model's own maximum so long answers and large
+            # edits are never truncated by an arbitrary harness setting.
+            max_tokens = self.model_max_tokens(model) or FALLBACK_MAX_TOKENS
         if not messages or messages[0].get("role") not in ("system", "developer"):
             messages = [{"role": "system", "content": "You are a coding assistant."}] + list(messages)
         payload: dict = {
@@ -275,7 +293,8 @@ class GatewayClient:
             return json.loads(resp.read().decode("utf-8")).get("models", [])
 
     def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None,
-             max_tokens: int = 4096, tool_choice: str = "auto") -> dict:
+             max_tokens: int | None = None, tool_choice: str = "auto") -> dict:
+        # max_tokens=None lets the gateway resolve the model's own maximum.
         return self._post("/internal/model/chat", {
             "model": model, "messages": messages, "tools": tools,
             "max_tokens": max_tokens, "tool_choice": tool_choice})
@@ -303,7 +322,7 @@ class FakeDeepAIClient:
             raise NotFreeModelError("fake client only serves fake-1")
 
     def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None,
-             max_tokens: int = 4096, tool_choice: str = "auto") -> dict:
+             max_tokens: int | None = None, tool_choice: str = "auto") -> dict:
         self.calls += 1
         if self.calls == 1 and tools:
             msg = {"role": "assistant", "content": None,
