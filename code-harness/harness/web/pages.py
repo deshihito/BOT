@@ -1,107 +1,142 @@
-"""HTML for the Web app: one shell (sidebar + views) in a Muse-style UI.
+"""HTML for the Web app: one shell in a Muse-inspired UI.
 
-Views are client-side: dashboard, project (chat-style run thread with a
-composer), and settings — all inside the same shell with a collapsible
-sidebar / hamburger navigation.
+Design references (from the user's own Muse app, 2026-11-30): floating
+round buttons over the content, flat light-gray message blocks with big
+radii, a floating pill composer, a settings modal sheet with grouped
+rows, small floating overflow menus, and a sidebar whose footer holds a
+search pill between two round icon buttons. Adapted to the harness —
+not a 1:1 copy: status dots, per-run menus and the ship action stay.
 """
 
 STYLE = """
-:root{--bg:#f6f6f3;--card:#ffffff;--line:#e7e4de;--tx:#1b1b1f;--mut:#76736c;
---acc:#e0531f;--ink:#17171c;--soft:#f1f0ec;--shadow:0 1px 2px rgba(27,27,31,.05),0 4px 16px rgba(27,27,31,.05)}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);
+:root{--bg:#fbfbfa;--card:#ffffff;--line:#e9e6e0;--tx:#1b1b1f;--mut:#7a776f;
+--acc:#e0531f;--ink:#17171c;--soft:#f1f0ec;--bubble:#f0efec;--rose:#dfaeb9;--rosed:#3a272e;
+--shadow:0 1px 2px rgba(27,27,31,.05),0 6px 20px rgba(27,27,31,.06);
+--btnshadow:0 1px 3px rgba(27,27,31,.10),0 4px 14px rgba(27,27,31,.07)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-size:15px;
 font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;
 -webkit-font-smoothing:antialiased}
 a{color:var(--acc)}
 .layout{display:flex;min-height:100vh}
-aside{width:264px;flex-shrink:0;background:#fff;border-right:1px solid var(--line);
+aside{width:272px;flex-shrink:0;background:#fff;border-right:1px solid var(--line);
 position:sticky;top:0;height:100vh;display:flex;flex-direction:column;
-padding:14px 12px;gap:4px;transition:margin-left .2s ease;z-index:40}
-body.sb-collapsed aside{margin-left:-264px}
-.side-head{display:flex;gap:10px;align-items:center;padding:4px 8px 12px}
+padding:16px 12px 12px;gap:4px;transition:margin-left .2s ease;z-index:40}
+body.sb-collapsed aside{margin-left:-272px}
+.side-head{display:flex;gap:10px;align-items:center;padding:2px 8px 14px}
 .side-head img{width:34px;height:34px;border-radius:10px}
-.side-head strong{font-size:13.5px;letter-spacing:.02em;display:block}
+.side-head strong{font-size:14px;letter-spacing:.02em;display:block}
 .side-head span{font-size:11px;color:var(--mut)}
-nav{display:grid;gap:2px;overflow-y:auto}
-.nav-item{display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:10px;
-color:var(--tx);text-decoration:none;font-size:13.5px;cursor:pointer;border:0;background:none;text-align:left;width:100%}
+nav{display:grid;gap:2px;overflow-y:auto;align-content:start}
+.nav-item{display:flex;gap:8px;align-items:center;padding:9px 11px;border-radius:12px;
+color:var(--tx);text-decoration:none;font-size:14px;cursor:pointer;border:0;background:none;text-align:left;width:100%}
 .nav-item:hover{background:var(--soft)}
 .nav-item.active{background:var(--soft);font-weight:650}
 .nav-item .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.side-label{font-size:11px;color:var(--mut);padding:12px 10px 4px}
-.side-foot{margin-top:auto;border-top:1px solid var(--line);padding:10px 8px 2px;
-display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut)}
-.side-foot a{color:var(--mut)}
+.side-label{font-size:11.5px;color:var(--mut);padding:14px 11px 5px}
+.side-tools{margin-top:auto;border-top:1px solid var(--line);padding-top:12px;display:grid;gap:10px}
+.side-tools .rowb{display:flex;gap:8px;align-items:center}
+.search-pill{flex:1;display:flex;align-items:center;background:var(--soft);border-radius:999px;padding:0 14px;height:40px}
+.search-pill input{border:0;background:none;box-shadow:none;padding:0;font-size:13.5px}
+.search-pill input:focus{box-shadow:none}
+.who-line{font-size:12px;color:var(--mut);padding:0 6px;display:flex;gap:8px;align-items:center}
+.who-line a{color:var(--mut)}
 .scrim{display:none}
 .main-wrap{flex:1;min-width:0;display:flex;flex-direction:column}
-.topbar{position:sticky;top:0;z-index:20;background:rgba(246,246,243,.86);
-backdrop-filter:blur(10px);display:flex;align-items:center;gap:10px;
-padding:10px 16px;border-bottom:1px solid var(--line)}
-.topbar .ttl{font-size:14.5px;font-weight:650}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:flex-start;gap:10px;
+padding:12px 16px 4px;background:linear-gradient(var(--bg) 75%,transparent)}
 .topbar .sp{flex:1}
-.topbar span{color:var(--mut);font-size:12px}
-.burger{background:#fff;border:1px solid var(--line);width:36px;height:36px;
-border-radius:10px;display:grid;place-items:center;cursor:pointer;color:var(--tx);padding:0;flex-shrink:0}
-.burger:hover{background:var(--soft)}
-main{max-width:880px;width:100%;margin:0 auto;padding:20px 16px 32px;display:grid;gap:14px;align-content:start}
+.title-stack{display:grid;justify-items:center;gap:2px;min-width:0}
+.title-stack img{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#fff;box-shadow:var(--btnshadow)}
+.title-stack .ttl{font-size:12.5px;font-weight:650;max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.round-btn{width:42px;height:42px;border-radius:50%;background:#fff;border:1px solid rgba(27,27,31,.04);
+box-shadow:var(--btnshadow);display:grid;place-items:center;cursor:pointer;color:var(--tx);padding:0;flex-shrink:0}
+.round-btn:hover{background:var(--soft);opacity:1}
+.round-btn.small{width:32px;height:32px}
+main{max-width:860px;width:100%;margin:0 auto;padding:14px 16px 32px;display:grid;gap:14px;align-content:start}
 body.logged-out aside,body.logged-out .topbar{display:none}
-body.logged-out main{max-width:420px;margin-top:10vh}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;
-padding:18px 20px;box-shadow:var(--shadow)}
-.card h2{margin:0 0 12px;font-size:15px;font-weight:650}
+body.logged-out main{max-width:420px;margin-top:9vh}
+.card{background:var(--card);border:1px solid var(--line);border-radius:24px;
+padding:20px 22px;box-shadow:var(--shadow)}
+.card h2{margin:0 0 12px;font-size:15.5px;font-weight:650}
 .card h3{font-size:13px;margin:16px 0 8px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
 label{display:block;font-size:12px;color:var(--mut);margin-bottom:5px}
 input,select,textarea{width:100%;background:#fff;color:var(--tx);border:1px solid var(--line);
-border-radius:12px;padding:9px 12px;font-size:13px;outline:none;font-family:inherit}
+border-radius:14px;padding:9px 12px;font-size:13.5px;outline:none;font-family:inherit}
 input:focus,select:focus,textarea:focus{border-color:#c9c4b8;box-shadow:0 0 0 3px rgba(224,83,31,.14)}
 textarea{min-height:56px;resize:vertical}
 button,.btn{background:var(--ink);color:#fff;border:1px solid var(--ink);border-radius:999px;
-padding:9px 18px;font-weight:600;cursor:pointer;font-size:13px;text-decoration:none;display:inline-block}
+padding:9px 18px;font-weight:600;cursor:pointer;font-size:13.5px;text-decoration:none;display:inline-block}
 button:hover,.btn:hover{opacity:.88}
 button.sub,.btn.sub{background:#fff;color:var(--tx);border:1px solid var(--line)}
 button.danger{background:#fdf0ef;color:#b3261e;border:1px solid #f3d4d1}
 button.small,.btn.small{padding:5px 12px;font-size:12px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.mut{color:var(--mut);font-size:12px}
-pre{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;
+.mut{color:var(--mut);font-size:12.5px}
+pre{background:#e9e7e1;border-radius:14px;padding:12px;
 max-height:420px;overflow:auto;font-size:12px;white-space:pre-wrap;line-height:1.55}
-.item{border:1px solid var(--line);border-radius:14px;padding:11px 14px;margin-bottom:8px;background:#fff}
+.card pre{background:var(--soft)}
+.item{border:1px solid var(--line);border-radius:16px;padding:12px 15px;margin-bottom:8px;background:#fff}
 .item:hover{border-color:#d8d4cb}
 .item a{color:var(--tx);text-decoration:none;font-weight:600}
 .badge{font-size:11px;background:var(--soft);border-radius:99px;padding:2px 9px;color:var(--mut)}
-.tools{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px}
+.tools{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px}
 .tools label{display:flex;gap:4px;align-items:center;color:var(--tx);margin:0}
 .tools input{width:auto}
 .subhead{display:flex;justify-content:space-between;align-items:center}
-.chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--tx)}
+.chk{display:flex;gap:6px;align-items:center;font-size:13.5px;color:var(--tx)}
 .chk input{width:auto}
-.repo-list{max-height:230px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:6px;display:grid;gap:2px}
-.repo-item{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;font-size:13px;cursor:pointer;margin:0;color:var(--tx)}
+.repo-list{max-height:230px;overflow-y:auto;border:1px solid var(--line);border-radius:14px;padding:6px;display:grid;gap:2px}
+.repo-item{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;font-size:13.5px;cursor:pointer;margin:0;color:var(--tx)}
 .repo-item:hover{background:var(--soft)}
 .repo-item input{width:auto}
-.thread{display:grid;gap:20px}
+.thread{display:grid;gap:22px}
 .exch{display:grid;gap:8px}
 .msg-meta{font-size:11px;color:var(--mut)}
-.msg-user{justify-self:end;background:var(--ink);color:#fff;border-radius:18px 18px 4px 18px;
-padding:10px 14px;max-width:80%;white-space:pre-wrap;font-size:14px;line-height:1.5;word-break:break-word}
+.msg-user{justify-self:end;background:var(--rose);color:var(--rosed);border-radius:22px 22px 6px 22px;
+padding:11px 16px;max-width:80%;white-space:pre-wrap;font-size:15px;line-height:1.55;word-break:break-word}
 .exch .u-wrap{display:grid;justify-items:end;gap:4px}
-.msg-ai{justify-self:start;width:min(100%,780px);background:#fff;border:1px solid var(--line);
-border-radius:18px 18px 18px 4px;padding:14px 16px;box-shadow:var(--shadow);display:grid;gap:10px}
-.msg-ai .body{white-space:pre-wrap;font-size:13.5px;line-height:1.65;word-break:break-word}
+.msg-ai{justify-self:start;width:min(100%,780px);background:var(--bubble);
+border-radius:24px;padding:18px 20px;display:grid;gap:10px}
+.msg-ai .body{white-space:pre-wrap;font-size:15px;line-height:1.7;word-break:break-word}
 .dot{width:8px;height:8px;border-radius:99px;display:inline-block;flex-shrink:0}
 .dot.queued{background:#b8b2a7}.dot.running{background:#e8a13a;animation:pulse 1.2s infinite}
 .dot.done{background:#3d9d63}.dot.failed{background:#c0392b}
 @keyframes pulse{50%{opacity:.35}}
 .status-line{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut);flex-wrap:wrap}
-.err{color:#b3261e;font-size:12.5px;white-space:pre-wrap}
-.composer{background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);
-padding:10px;display:grid;gap:8px;position:sticky;bottom:12px;z-index:5}
-.composer textarea{border:0;box-shadow:none;resize:none;min-height:44px;padding:4px 6px}
+.status-line .grow{flex:1}
+.err{color:#b3261e;font-size:13px;white-space:pre-wrap}
+.typing{display:inline-flex;gap:5px;background:var(--bubble);border-radius:999px;padding:10px 14px;justify-self:start}
+.typing i{width:7px;height:7px;border-radius:99px;background:#a9a49a;display:block;animation:tp 1.1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes tp{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-3px);opacity:1}}
+.composer{background:#fff;border:1px solid var(--line);border-radius:28px;box-shadow:var(--shadow);
+padding:10px 12px;display:grid;gap:6px;position:sticky;bottom:12px;z-index:5}
+.composer textarea{border:0;box-shadow:none;resize:none;min-height:40px;padding:4px 6px;font-size:15px}
 .composer textarea:focus{box-shadow:none}
 .composer .ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .composer select{width:auto;padding:6px 10px;border-radius:999px;font-size:12.5px}
-.composer .send{margin-left:auto}
-.login-card{text-align:center;display:grid;gap:12px;justify-items:center;padding:32px 24px}
+.plus-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:#fff;
+font-size:19px;line-height:1;display:grid;place-items:center;cursor:pointer;color:var(--tx);padding:0}
+.plus-btn:hover{background:var(--soft);opacity:1}
+.send-btn{width:38px;height:38px;border-radius:50%;background:var(--ink);color:#fff;border:0;
+display:grid;place-items:center;cursor:pointer;margin-left:auto;padding:0}
+.send-btn:hover{opacity:.85}
+.menu-wrap{position:relative}
+.menu{position:absolute;top:calc(100% + 8px);right:0;background:#fff;border:1px solid var(--line);
+border-radius:18px;box-shadow:0 8px 30px rgba(27,27,31,.14);padding:6px;min-width:210px;z-index:80}
+.menu.left{left:0;right:auto}
+.menu button,.menu a{display:flex;gap:10px;align-items:center;width:100%;padding:9px 12px;border:0;
+background:none;color:var(--tx);font-size:13.5px;font-weight:500;border-radius:10px;cursor:pointer;text-decoration:none}
+.menu button:hover,.menu a:hover{background:var(--soft);opacity:1}
+.menu .danger-i{color:#c0392b}
+.modal-overlay{position:fixed;inset:0;background:rgba(32,30,28,.34);backdrop-filter:blur(3px);
+z-index:90;display:grid;justify-items:center;align-items:start;padding:4.5vh 12px;overflow-y:auto}
+.modal{background:#f6f6f3;border-radius:26px;max-width:780px;width:100%;padding:24px;position:relative;
+box-shadow:0 18px 50px rgba(27,27,31,.25);display:grid;gap:14px}
+.modal h2{margin:0;font-size:19px;font-weight:700}
+.modal .x{position:absolute;top:14px;right:14px}
+.login-card{text-align:center;display:grid;gap:12px;justify-items:center;padding:34px 24px}
 .login-card img{width:72px;height:72px;border-radius:20px}
 .hidden{display:none!important}
 @media (max-width:860px){
@@ -110,6 +145,7 @@ padding:10px;display:grid;gap:8px;position:sticky;bottom:12px;z-index:5}
   body.sb-collapsed aside{margin-left:0}
   body.sb-open .scrim{display:block;position:fixed;inset:0;background:rgba(20,20,25,.35);z-index:30}
   .msg-user{max-width:92%}
+  .modal{padding:18px}
 }
 """
 
@@ -125,19 +161,46 @@ APP_HTML = r"""<!DOCTYPE html>
     <button class="nav-item" data-nav="/">ダッシュボード</button>
     <div class="side-label">プロジェクト</div>
     <div id="side-projects"></div>
-    <button class="nav-item" data-nav="/settings">設定</button>
   </nav>
-  <div class="side-foot"><span id="who"></span><span style="flex:1"></span>
-  <a href="__BASE__/auth/logout" id="logout" class="hidden">ログアウト</a></div>
+  <div class="side-tools">
+    <div class="rowb">
+      <button class="round-btn" id="gear" title="設定" aria-label="設定">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.23.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+      </button>
+      <div class="search-pill"><input id="side-search" placeholder="検索"></div>
+      <button class="round-btn" id="new-proj" title="新しいプロジェクト" aria-label="新しいプロジェクト">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      </button>
+    </div>
+    <div class="who-line"><span id="who"></span><span style="flex:1"></span>
+    <a href="__BASE__/auth/logout" id="logout" class="hidden">ログアウト</a></div>
+  </div>
 </aside>
 <div class="scrim" id="scrim"></div>
 <div class="main-wrap">
-  <div class="topbar"><button class="burger" id="burger" aria-label="メニュー">
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-  </button><span class="ttl" id="view-title">AGO CODE HARNESS</span><div class="sp"></div><span id="top-who"></span></div>
+  <div class="topbar">
+    <button class="round-btn" id="burger" aria-label="メニュー">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h16M4 16h16"/></svg>
+    </button>
+    <div class="sp"></div>
+    <div class="title-stack"><img src="__BASE__/logo.png" alt=""><span class="ttl" id="view-title">AGO CODE HARNESS</span></div>
+    <div class="sp"></div>
+    <div class="menu-wrap">
+      <button class="round-btn" id="dots" aria-label="その他">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+      </button>
+      <div class="menu hidden" id="top-menu">
+        <button data-act="settings">設定を開く</button>
+        <button data-act="dashboard">ダッシュボード</button>
+        <a href="__BASE__/auth/github" id="gh-menu-item">GitHub 連携</a>
+        <a href="__BASE__/auth/logout">ログアウト</a>
+      </div>
+    </div>
+  </div>
   <main id="app">読み込み中…</main>
 </div>
 </div>
+<div id="modal-root"></div>
 <datalist id="models"></datalist>
 <script>
 const BASE="__BASE__";
@@ -168,19 +231,21 @@ async function boot(){
     </section>`;
     return;
   }
-  $("#who").textContent=ME.user.username;
-  $("#top-who").textContent=ME.user.username+(ME.github?(" / GitHub: "+ME.github):"");
+  $("#who").textContent=ME.user.username+(ME.github?(" / GitHub: "+ME.github):"");
   $("#logout").classList.remove("hidden");
+  $("#gh-menu-item").textContent=ME.github?("GitHub: "+ME.github+"（再接続）"):"GitHub を接続";
   CFG=(await api("/api/config")).config;
   PROJECTS=(await api("/api/projects")).projects;
   renderSidebar();
   route();
 }
-function renderSidebar(){
-  $("#side-projects").innerHTML=PROJECTS.map(p=>
+function renderSidebar(filter=""){
+  const q=filter.toLowerCase();
+  const list=PROJECTS.filter(p=>p.name.toLowerCase().includes(q));
+  $("#side-projects").innerHTML=list.map(p=>
     `<button class="nav-item" data-nav="/project/${p.id}"><span class="nm">${escapeHtml(p.name)}</span>
      <span class="badge">${(p.repos||[]).length>1?("×"+p.repos.length):(p.source==="github"?"repo":"blank")}</span></button>`).join("")
-     ||'<div class="mut" style="padding:2px 10px">まだありません</div>';
+     ||'<div class="mut" style="padding:2px 11px">まだありません</div>';
   const p=location.pathname.slice(BASE.length)||"/";
   document.querySelectorAll(".nav-item").forEach(el=>{
     el.classList.toggle("active", el.dataset.nav===p);
@@ -194,12 +259,12 @@ function navigate(path){
 }
 window.onpopstate=()=>route();
 function route(){
-  clearTimeout(pollTimer); curProject=null;
+  clearTimeout(pollTimer); curProject=null; closeModal();
   const p=location.pathname.slice(BASE.length)||"/";
   document.querySelectorAll(".nav-item").forEach(el=>el.classList.toggle("active", el.dataset.nav===p));
   if(p.startsWith("/project/")) return viewProject(p.split("/")[2]);
   if(p.startsWith("/run/")) return viewRun(p.split("/")[2]);
-  if(p==="/settings") return viewSettings();
+  if(p==="/settings"){ viewDashboard(); openSettings(); return }
   return viewDashboard();
 }
 $("#burger").onclick=()=>{
@@ -207,6 +272,19 @@ $("#burger").onclick=()=>{
   else document.body.classList.toggle("sb-collapsed");
 };
 $("#scrim").onclick=()=>document.body.classList.remove("sb-open");
+$("#gear").onclick=()=>openSettings();
+$("#new-proj").onclick=()=>{navigate("/"); setTimeout(()=>{const n=$("#np-name"); if(n) n.focus()},80)};
+$("#side-search").addEventListener("input",e=>renderSidebar(e.target.value));
+$("#dots").onclick=e=>{e.stopPropagation(); $("#top-menu").classList.toggle("hidden")};
+document.addEventListener("click",e=>{
+  if(!e.target.closest(".menu-wrap")) document.querySelectorAll(".menu").forEach(m=>m.classList.add("hidden"));
+});
+$("#top-menu").addEventListener("click",e=>{
+  const act=e.target.dataset&&e.target.dataset.act;
+  $("#top-menu").classList.add("hidden");
+  if(act==="settings") openSettings();
+  if(act==="dashboard") navigate("/");
+});
 
 /* ---------- dashboard ---------- */
 async function viewDashboard(){
@@ -240,22 +318,19 @@ async function viewDashboard(){
   </section>`;
   document.querySelectorAll("[data-go]").forEach(a=>a.onclick=e=>{e.preventDefault();navigate(a.dataset.go)});
   const src=$("#np-source"), box=$("#np-repos");
-  const drawRepos=()=>{
+  const drawRepos=(keep)=>{
     const q=($("#np-filter").value||"").toLowerCase();
+    const checked=keep?new Set([...document.querySelectorAll(".np-repo:checked")].map(c=>c.value)):new Set();
     $("#np-list").innerHTML=REPOS.filter(r=>r.full_name.toLowerCase().includes(q)).map(r=>
-      `<label class="repo-item"><input type="checkbox" class="np-repo" value="${escapeHtml(r.full_name)}">
+      `<label class="repo-item"><input type="checkbox" class="np-repo" value="${escapeHtml(r.full_name)}" ${checked.has(r.full_name)?"checked":""}>
        <span>${escapeHtml(r.full_name)}${r.private?" (private)":""}</span></label>`).join("");
-    document.querySelectorAll(".np-repo").forEach(c=>c.onchange=()=>{
-      const n=document.querySelectorAll(".np-repo:checked").length;
-      $("#np-count").textContent=n?("— "+n+"件選択中"):"";
-    });
+    const upd=()=>{const n=document.querySelectorAll(".np-repo:checked").length;
+      $("#np-count").textContent=n?("— "+n+"件選択中"):""};
+    document.querySelectorAll(".np-repo").forEach(c=>c.onchange=upd); upd();
   };
   if(src&&box){
-    src.onchange=()=>{box.classList.toggle("hidden",src.value!=="github"); if(src.value==="github") drawRepos()};
-    $("#np-filter").oninput=()=>{const checked=new Set([...document.querySelectorAll(".np-repo:checked")].map(c=>c.value));
-      drawRepos(); document.querySelectorAll(".np-repo").forEach(c=>{if(checked.has(c.value)){c.checked=true}});
-      const n=document.querySelectorAll(".np-repo:checked").length;
-      $("#np-count").textContent=n?("— "+n+"件選択中"):"";};
+    src.onchange=()=>{box.classList.toggle("hidden",src.value!=="github"); if(src.value==="github") drawRepos(false)};
+    $("#np-filter").oninput=()=>drawRepos(true);
   }
   $("#np-btn").onclick=async()=>{
     const body={name:$("#np-name").value||"project",source:src.value};
@@ -272,27 +347,35 @@ async function viewDashboard(){
 }
 
 /* ---------- project (chat) ---------- */
-function statusBadge(r){return `<span class="dot ${r.status}"></span>${r.status}`}
 function exchangeHtml(r, project){
   const links=prLinks(r);
   const canShip=project.source==="github"&&r.status==="done"&&!links.length;
+  const active=r.status==="queued"||r.status==="running";
   return `<div class="exch" id="exch-${r.id}">
   <div class="u-wrap"><div class="msg-user">${escapeHtml(r.task)}</div>
   <div class="msg-meta">${escapeHtml(r.profile)} / ${escapeHtml(r.mode)} ・ ${fmtTime(r.created_at)}</div></div>
   <div class="msg-ai">
-    <div class="status-line">${statusBadge(r)}${r.branch?`<span>branch: ${escapeHtml(r.branch)}</span>`:""}
-    ${links.map((u,i)=>`<a href="${u}" target="_blank" rel="noopener">PR${links.length>1?" "+(i+1):""} を開く</a>`).join("")}</div>
-    ${r.final_text?`<div class="body">${escapeHtml(r.final_text)}</div>`:
-      r.status==="queued"?'<div class="mut">キュー待ちです…</div>':
-      r.status==="running"?'<div class="mut">実行中…</div>':""}
+    <div class="status-line"><span class="dot ${r.status}"></span><span>${r.status}</span>
+    ${r.branch?`<span>branch: ${escapeHtml(r.branch)}</span>`:""}
+    ${links.map((u,i)=>`<a href="${u}" target="_blank" rel="noopener">PR${links.length>1?" "+(i+1):""} を開く</a>`).join("")}
+    <span class="grow"></span>
+    <span class="menu-wrap">
+      <button class="round-btn small" data-runmenu="${r.id}" aria-label="実行メニュー">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+      <span class="menu hidden" data-menu="${r.id}">
+        <button data-detail="log" data-run="${r.id}">ログを見る</button>
+        <button data-detail="diff" data-run="${r.id}">diff を見る</button>
+        ${canShip?`<button data-ship="${r.id}">この内容で PR を作る</button>`:""}
+        ${links.map((u,i)=>`<a href="${u}" target="_blank" rel="noopener">PR${links.length>1?" "+(i+1):""} を開く</a>`).join("")}
+      </span>
+    </span></div>
+    ${r.final_text?`<div class="body">${escapeHtml(r.final_text)}</div>`:""}
     ${r.error?`<div class="err">${escapeHtml(r.error)}</div>`:""}
-    <div class="row">
-      <button class="sub small" data-detail="log" data-run="${r.id}">ログ</button>
-      <button class="sub small" data-detail="diff" data-run="${r.id}">diff</button>
-      ${canShip?`<button class="small" data-ship="${r.id}">この内容で PR を作る</button><span class="mut" data-shipmsg="${r.id}"></span>`:""}
-    </div>
     <div class="hidden" data-detailbox="${r.id}"></div>
-  </div></div>`;
+    <div class="mut hidden" data-shipmsg="${r.id}"></div>
+  </div>
+  ${active?'<div class="typing"><i></i><i></i><i></i></div>':""}
+  </div>`;
 }
 async function viewProject(id, keepDraft){
   const j=await api("/api/projects/"+id);
@@ -308,17 +391,31 @@ async function viewProject(id, keepDraft){
   ${runs.length?runs.map(r=>exchangeHtml(r,p)).join(""):'<p class="mut">まだ実行がありません。下の入力欄からタスクを送ってください。</p>'}
   </div>
   <div class="composer">
-    <textarea id="task" placeholder="タスクを入力（例: calc.py の add のバグを直してテストを通して）">${escapeHtml(draft)}</textarea>
-    <div class="ctl">
+    <div class="ctl hidden" id="composer-opts">
       <select id="profile">${["main",...CFG.subagents.filter(s=>s.enabled).map(s=>s.name)].map(n=>`<option>${escapeHtml(n)}</option>`).join("")}</select>
       <select id="mode"><option value="plan">plan（計画のみ）</option>
       <option value="accept-edits" selected>accept-edits</option><option value="auto">auto</option></select>
+      <span class="mut">プロファイルとモード</span>
+    </div>
+    <textarea id="task" placeholder="タスクを入力（例: calc.py の add のバグを直してテストを通して）">${escapeHtml(draft)}</textarea>
+    <div class="ctl">
+      <button class="plus-btn" id="opts-btn" title="プロファイルとモード" aria-label="オプション">+</button>
       <span class="mut" id="run-msg"></span>
-      <button class="send" id="run-btn">実行する</button>
+      <button class="send-btn" id="run-btn" title="実行する" aria-label="実行する">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+      </button>
     </div>
   </div>`;
+  document.querySelectorAll("[data-runmenu]").forEach(b=>b.onclick=e=>{
+    e.stopPropagation();
+    const m=document.querySelector(`[data-menu="${b.dataset.runmenu}"]`);
+    const was=m.classList.contains("hidden");
+    document.querySelectorAll(".menu").forEach(x=>x.classList.add("hidden"));
+    if(was) m.classList.remove("hidden");
+  });
   document.querySelectorAll("[data-detail]").forEach(b=>b.onclick=()=>toggleDetail(b));
   document.querySelectorAll("[data-ship]").forEach(b=>b.onclick=()=>shipRun(b.dataset.ship));
+  $("#opts-btn").onclick=()=>$("#composer-opts").classList.toggle("hidden");
   $("#run-btn").onclick=sendRun;
   $("#task").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)) sendRun()});
   if(focusRun){const el=document.getElementById("exch-"+focusRun); if(el) el.scrollIntoView({block:"center"}); focusRun=null}
@@ -336,6 +433,7 @@ async function viewProject(id, keepDraft){
 }
 async function toggleDetail(btn){
   const id=btn.dataset.run, kind=btn.dataset.detail;
+  document.querySelectorAll(".menu").forEach(m=>m.classList.add("hidden"));
   const box=document.querySelector(`[data-detailbox="${id}"]`);
   if(!box.classList.contains("hidden")&&box.dataset.kind===kind){box.classList.add("hidden");return}
   box.dataset.kind=kind; box.innerHTML='<p class="mut">読み込み中…</p>'; box.classList.remove("hidden");
@@ -346,10 +444,10 @@ async function toggleDetail(btn){
 }
 async function shipRun(id){
   const msg=document.querySelector(`[data-shipmsg="${id}"]`);
-  msg.textContent="出荷ゲート実行中…";
+  msg.classList.remove("hidden"); msg.textContent="出荷ゲート実行中…";
   try{const s=await api("/api/runs/"+id+"/ship",{method:"POST",body:"{}"});
-    msg.innerHTML=(s.pr_urls||[s.pr_url]).map((u,i)=>`<a href="${u}" target="_blank" rel="noopener">PR${(s.pr_urls||[]).length>1?" "+(i+1):""}</a>`).join(" ");
-    const btn=document.querySelector(`[data-ship="${id}"]`); if(btn) btn.remove();
+    msg.innerHTML=(s.pr_urls||[s.pr_url]).map((u,i)=>`<a href="${u}" target="_blank" rel="noopener">PR${(s.pr_urls||[]).length>1?" "+(i+1):""} を作成しました</a>`).join(" ・ ");
+    if(curProject) viewProject(curProject.id,true);
   }catch(e){msg.textContent="エラー: "+e.message}
 }
 async function viewRun(id){
@@ -360,7 +458,7 @@ async function viewRun(id){
   viewProject(j.job.project_id);
 }
 
-/* ---------- settings ---------- */
+/* ---------- settings (modal sheet) ---------- */
 const ALL_TOOLS=["list_files","read_file","write_file","edit_file","search_code","run_command","web_search","web_fetch"];
 let MODELS=[];
 function profileForm(p, prefix){
@@ -384,20 +482,29 @@ function readProfile(prefix){
     max_tokens:+get("max_tokens").value||4096, tools,
     system_prompt_extra:get("system_prompt_extra").value};
 }
-function viewSettings(){
-  $("#view-title").textContent="設定";
-  $("#app").innerHTML=`
-  <section class="card"><h2>メインエージェント</h2><div id="main-form"></div></section>
-  <section class="card"><div class="subhead"><h2>サブエージェント</h2>
-  <button class="sub" id="add-sub">＋ 追加</button></div><div id="subs"></div></section>
-  <section class="card"><h2>全体設定</h2><div class="grid">
-  <div><label>サブエージェント並行数</label><input type="number" id="set-parallelism" min="1" max="8"></div>
-  <div><label>同一エラー打ち切り回数</label><input type="number" id="set-sameerr" min="1" max="10"></div>
-  <div><label>コマンドタイムアウト（秒）</label><input type="number" id="set-timeout" min="10" max="600"></div>
-  <div><label class="chk"><input type="checkbox" id="set-web"> Web検索を有効にする</label></div>
-  </div></section>
-  <div class="row"><button id="save">設定を保存</button><span class="mut" id="save-msg"></span></div>`;
+function closeModal(){$("#modal-root").innerHTML=""}
+function openSettings(){
+  $("#modal-root").innerHTML=`
+  <div class="modal-overlay" id="modal-ov">
+  <div class="modal">
+    <button class="round-btn x" id="modal-x" aria-label="閉じる">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+    <h2>設定</h2>
+    <section class="card"><h2>メインエージェント</h2><div id="main-form"></div></section>
+    <section class="card"><div class="subhead"><h2>サブエージェント</h2>
+    <button class="sub" id="add-sub">＋ 追加</button></div><div id="subs"></div></section>
+    <section class="card"><h2>全体設定</h2><div class="grid">
+    <div><label>サブエージェント並行数</label><input type="number" id="set-parallelism" min="1" max="8"></div>
+    <div><label>同一エラー打ち切り回数</label><input type="number" id="set-sameerr" min="1" max="10"></div>
+    <div><label>コマンドタイムアウト（秒）</label><input type="number" id="set-timeout" min="10" max="600"></div>
+    <div><label class="chk"><input type="checkbox" id="set-web"> Web検索を有効にする</label></div>
+    </div></section>
+    <div class="row"><button id="save">設定を保存</button><span class="mut" id="save-msg"></span></div>
+  </div></div>`;
   const $id=id=>document.getElementById(id);
+  $id("modal-x").onclick=closeModal;
+  $id("modal-ov").onclick=e=>{if(e.target.id==="modal-ov") closeModal()};
   const render=()=>{
     $id("main-form").innerHTML=profileForm(CFG.main,"main");
     $id("subs").innerHTML=CFG.subagents.map((s,i)=>`<div class="card" style="margin-bottom:10px;box-shadow:none">
@@ -427,6 +534,7 @@ function viewSettings(){
     $("#models").innerHTML=MODELS.map(id=>`<option value="${id}">`).join("");
   }).catch(()=>{});
 }
+document.addEventListener("keydown",e=>{if(e.key==="Escape") closeModal()});
 boot().catch(e=>{$("#app").textContent="読み込みエラー: "+e.message});
 </script></body></html>
 """
