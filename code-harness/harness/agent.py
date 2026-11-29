@@ -154,9 +154,36 @@ class AgentRunner:
         same_error = 0
         last_error_sig = ""
         bad_calls = 0
+        checkpoints = 0
+        last_checkpoint_step = -10
         t0 = time.time()
 
         for step in range(1, profile.max_steps + 1):
+            # Checkpoint compaction: when the conversation approaches the
+            # model's context window, have the model distill its findings
+            # into a note and continue from the note alone. Without this,
+            # a small-window model (haiku: 95K) fills up on raw file text
+            # mid-review and its conclusions die with the history
+            # (measured 2026-11-30 on PROP-HUNT: context_limit at step 17,
+            # wrap-up left with truncated evidence, zero findings).
+            if step > 1 and checkpoints < 3 and step - last_checkpoint_step >= 3:
+                window = self._context_window(profile.model)
+                if window and _est_tokens(messages) > window * 3 // 5:
+                    note = self._checkpoint(profile, messages, usage_total,
+                                            steps_log, step)
+                    if note:
+                        messages = [
+                            messages[0], messages[1],
+                            {"role": "user", "content":
+                             "[harness checkpoint — your own notes from earlier in "
+                             "this run; the raw tool results were compacted away "
+                             "to fit the context window. Continue from these "
+                             "notes.]\n\n" + note},
+                            {"role": "user", "content":
+                             "Continue the task now, following your checkpoint notes."},
+                        ]
+                        checkpoints += 1
+                        last_checkpoint_step = step
             try:
                 body = self.client.chat(profile.model, messages, tools=schemas)
             except DeepAIError as exc:
@@ -276,6 +303,46 @@ class AgentRunner:
                 "steps": len(steps_log), "seconds": elapsed, "usage": usage_total,
                 "run_dir": str(run_dir), "diff_stat": diff_stat, "branch": branch_note}
 
+    # -- checkpoint ---------------------------------------------------------------
+    def _context_window(self, model: str) -> int | None:
+        fn = getattr(self.client, "model_context_window", None)
+        if fn is None:
+            return None
+        try:
+            return fn(model)
+        except Exception:
+            return None
+
+    def _checkpoint(self, profile: AgentProfile, messages: list[dict],
+                    usage_total: dict, steps_log: list[str], step: int) -> str:
+        """Ask the model to distill the run so far into a note that can
+        replace the raw history. Returns "" on failure (run continues
+        with the full history)."""
+        prompt = {"role": "user", "content":
+                  "[harness checkpoint] The conversation is approaching the model's "
+                  "context limit, so the raw tool results are about to be discarded "
+                  "and only this note kept. Tools are off for this one reply. Write a "
+                  "compact checkpoint note: (1) concrete findings so far, each with "
+                  "path:line and the key evidence; (2) areas checked and clean; "
+                  "(3) what you were in the middle of and what you still plan to "
+                  "check. Be specific — after this, file contents are no longer "
+                  "available, only your note."}
+        try:
+            body = self.client.chat(profile.model, messages + [prompt],
+                                    tools=None, max_tokens=4096)
+        except Exception as exc:  # best-effort; keep the full history
+            steps_log.append(f"step {step}: checkpoint failed: {type(exc).__name__}: {exc}")
+            return ""
+        usage = body.get("usage") or {}
+        for k in usage_total:
+            usage_total[k] += int(usage.get(k) or 0)
+        choices = body.get("choices") or []
+        msg = (choices[0].get("message") if choices else None) or {}
+        note = (msg.get("content") or "").strip()
+        if note:
+            steps_log.append(f"step {step}: checkpoint taken (history compacted)")
+        return note
+
     # -- wrap-up ----------------------------------------------------------------
     def _wrap_up(self, profile: AgentProfile, messages: list[dict],
                  usage_total: dict, steps_log: list[str]) -> str:
@@ -287,7 +354,9 @@ class AgentRunner:
                   "[harness] Tools are now off. Write your final summary from what you "
                   "have ALREADY inspected: concrete findings first (with file paths), "
                   "then what is done, then what remains unchecked."}
-        attempts = [messages + [prompt], _compacted(messages) + [prompt]]
+        attempts = [messages + [prompt],
+                    _compacted(messages, keep_recent=8, cap=1200) + [prompt],
+                    _compacted(messages, keep_recent=6, cap=240) + [prompt]]
         for i, msgs in enumerate(attempts):
             try:
                 body = self.client.chat(profile.model, msgs, tools=None, max_tokens=4096)
@@ -363,7 +432,7 @@ def _is_context_error(exc: Exception) -> bool:
         "context" in text and ("exceed" in text or "window" in text or "too long" in text))
 
 
-def _compacted(messages: list[dict], keep_recent: int = 6) -> list[dict]:
+def _compacted(messages: list[dict], keep_recent: int = 6, cap: int = 240) -> list[dict]:
     """Copy of the conversation with older tool results truncated, so a
     wrap-up call can fit a small-window model. Only the wrap-up sees the
     compacted copy; the saved session keeps the full history."""
@@ -372,11 +441,20 @@ def _compacted(messages: list[dict], keep_recent: int = 6) -> list[dict]:
     out = []
     for i, m in enumerate(messages):
         content = m.get("content")
-        if i in old and isinstance(content, str) and len(content) > 240:
-            m = {**m, "content": content[:240] +
+        if i in old and isinstance(content, str) and len(content) > cap:
+            m = {**m, "content": content[:cap] +
                  "\n... [older tool result compacted by the harness for the wrap-up call]"}
         out.append(m)
     return out
+
+
+def _est_tokens(messages: list[dict]) -> int:
+    """Rough prompt-size estimate (serialized chars / 3), the same
+    estimator the DeepAI client uses to fit the output budget."""
+    try:
+        return len(json.dumps(messages, ensure_ascii=False)) // 3
+    except (TypeError, ValueError):
+        return 0
 
 
 def _brief(args: dict) -> str:

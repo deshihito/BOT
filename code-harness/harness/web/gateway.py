@@ -43,7 +43,10 @@ class ModelGateway:
         if not self.valid(token):
             return 401, {"error": "invalid run token"}
         try:
-            models = [{"id": m.get("id"), "name": m.get("name")} for m in self.client.free_models()]
+            models = [{"id": m.get("id"), "name": m.get("name"),
+                       "maxTokens": m.get("maxTokens"),
+                       "contextWindow": m.get("contextWindow")}
+                      for m in self.client.free_models()]
             return 200, {"models": models}
         except DeepAIError as exc:
             return 502, {"error": str(exc)}
