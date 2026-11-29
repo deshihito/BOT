@@ -209,26 +209,56 @@ class DeepAIClient:
                     "AGO CODE HARNESS is free-only")
         raise NotFreeModelError(f"{model} not found in catalog; refusing (fail closed)")
 
-    def model_max_tokens(self, model: str) -> int | None:
-        """The model's own output cap from the catalog (`maxTokens`)."""
+    def _catalog_int(self, model: str, field: str) -> int | None:
         for m in self.catalog():
             if m.get("id") == model:
                 try:
-                    value = int(str(m.get("maxTokens")).strip())
+                    value = int(str(m.get(field)).strip())
                 except (TypeError, ValueError):
                     return None
                 return value if value > 0 else None
         return None
 
+    def model_max_tokens(self, model: str) -> int | None:
+        """The model's own output cap from the catalog (`maxTokens`)."""
+        return self._catalog_int(model, "maxTokens")
+
+    def model_context_window(self, model: str) -> int | None:
+        """The model's total context window from the catalog."""
+        return self._catalog_int(model, "contextWindow")
+
+    def resolve_max_tokens(self, model: str, messages: list[dict],
+                           requested: int | None) -> int:
+        """Output budget for one call: the model's own maximum, shrunk so
+        prompt + output fit the context window.
+
+        Measured 2026-11-30: requesting the raw maxTokens (haiku 64000)
+        against a 95000 window leaves only ~31K tokens for the prompt,
+        and a real repo review died at step 17 with
+        context_length_exceeded. "Nearly the model's maximum" has to
+        mean the maximum that fits alongside the actual conversation.
+        """
+        cap = self.model_max_tokens(model)
+        base = requested if requested is not None else (
+            cap if cap is not None else FALLBACK_MAX_TOKENS)
+        window = self.model_context_window(model)
+        if window:
+            try:
+                est_in = len(json.dumps(messages, ensure_ascii=False)) // 3
+            except (TypeError, ValueError):
+                est_in = 0
+            room = window - est_in - 512
+            base = min(base, max(room, 1024))
+        return max(1, base)
+
     # -- chat ------------------------------------------------------------------
     def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None,
              max_tokens: int | None = None, tool_choice: str = "auto") -> dict:  # noqa: D102
         self.ensure_free(model)
-        if max_tokens is None:
-            # No per-profile output cap (user decision 2026-11-30): ask for
-            # (nearly) the model's own maximum so long answers and large
-            # edits are never truncated by an arbitrary harness setting.
-            max_tokens = self.model_max_tokens(model) or FALLBACK_MAX_TOKENS
+        # No per-profile output cap (user decision 2026-11-30): ask for
+        # (nearly) the model's own maximum so long answers and large
+        # edits are never truncated by an arbitrary harness setting.
+        max_tokens = self.resolve_max_tokens(model, messages, max_tokens)
         if not messages or messages[0].get("role") not in ("system", "developer"):
             messages = [{"role": "system", "content": "You are a coding assistant."}] + list(messages)
         payload: dict = {
