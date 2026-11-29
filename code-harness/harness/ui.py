@@ -209,7 +209,7 @@ max-height:300px;overflow:auto;font-size:12px;white-space:pre-wrap}
 </main>
 <datalist id="models"></datalist>
 <script>
-const ALL_TOOLS=["read_file","write_file","edit_file","search_code","run_command","web_search","web_fetch"];
+const ALL_TOOLS=["list_files","read_file","write_file","edit_file","search_code","run_command","web_search","web_fetch"];
 let CFG=null, MODELS=[];
 const $=id=>document.getElementById(id);
 function profileForm(p, prefix){

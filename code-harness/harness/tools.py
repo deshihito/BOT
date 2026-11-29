@@ -34,8 +34,9 @@ SCRUB_ENV_KEYS = {"GH_TOKEN", "GITHUB_TOKEN", "DEEPAI_API_KEY", "DEEPAI_CODE_API
                   "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY",
                   "ANTHROPIC_API_KEY"}
 SKIP_DIRS = {".git", "node_modules", ".ago-harness", "__pycache__", ".venv", "venv"}
-MAX_READ_CHARS = 64_000
+MAX_READ_CHARS = 20_000
 MAX_OUTPUT_CHARS = 8_000
+MAX_LIST_ENTRIES = 400
 
 
 def is_denied(path: Path) -> bool:
@@ -72,7 +73,54 @@ class ToolExecutor:
         return p
 
     # -- file tools ------------------------------------------------------------
-    def read_file(self, path: str, offset: int = 1, limit: int = 2000) -> str:
+    def list_files(self, path: str = ".") -> str:
+        """Project structure listing. Without this the model has no way to
+        see what exists and burns steps guessing paths (measured 2026-11-30:
+        a review run wasted a third of its steps probing for files)."""
+        base = self.resolve(path)
+        if not base.is_dir():
+            return f"ERROR: not a directory: {path}"
+        entries: list[str] = []
+        git_out = ""
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(base), "ls-files", "--cached", "--others",
+                 "--exclude-standard"],
+                capture_output=True, text=True, timeout=15)
+            if proc.returncode == 0:
+                git_out = proc.stdout
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            git_out = ""
+        if git_out.strip():
+            for rel in sorted(git_out.splitlines()):
+                fp = base / rel
+                if is_denied(fp):
+                    continue
+                entries.append(rel)
+                if len(entries) >= MAX_LIST_ENTRIES:
+                    break
+        else:
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+                rel_dir = Path(dirpath).relative_to(base)
+                for fn in sorted(filenames):
+                    fp = Path(dirpath) / fn
+                    if is_denied(fp):
+                        continue
+                    entries.append(str(rel_dir / fn) if str(rel_dir) != "." else fn)
+                    if len(entries) >= MAX_LIST_ENTRIES:
+                        break
+                if len(entries) >= MAX_LIST_ENTRIES:
+                    break
+        if not entries:
+            return f"(no files under {path})"
+        out = "\n".join(entries)
+        if len(entries) >= MAX_LIST_ENTRIES:
+            out += (f"\n... [listing truncated at {MAX_LIST_ENTRIES} entries; "
+                    "call list_files on a subdirectory to see more]")
+        return out
+
+    def read_file(self, path: str, offset: int = 1, limit: int = 500) -> str:
         p = self.resolve(path)
         if not p.is_file():
             return f"ERROR: file not found: {path}"
@@ -82,7 +130,8 @@ class ToolExecutor:
         end = min(start + int(limit), len(lines))
         out = "\n".join(f"{i + 1}: {lines[i]}" for i in range(start, end))
         if len(out) > MAX_READ_CHARS:
-            out = out[:MAX_READ_CHARS] + "\n... [truncated]"
+            out = out[:MAX_READ_CHARS] + (f"\n... [truncated at {MAX_READ_CHARS} chars; "
+                                          "read a specific range with offset/limit]")
         if end < len(lines):
             out += f"\n... [{len(lines) - end} more lines; use offset={end + 1}]"
         return out
@@ -395,7 +444,13 @@ def _fn(name: str, description: str, properties: dict, required: list[str]) -> d
 
 
 TOOL_SCHEMAS: dict[str, dict] = {
-    "read_file": _fn("read_file", "Read a file in the project (line-numbered).",
+    "list_files": _fn("list_files",
+                      "List the files in the project (or a subdirectory). "
+                      "Call this FIRST to learn the project structure instead of guessing paths.",
+                      {"path": {"type": "string"}}, []),
+    "read_file": _fn("read_file",
+                     "Read a file in the project (line-numbered). Large files are paged: "
+                     "use offset/limit to read a specific range instead of the whole file.",
                      {"path": {"type": "string"}, "offset": {"type": "integer"},
                       "limit": {"type": "integer"}}, ["path"]),
     "write_file": _fn("write_file", "Create a NEW file. Fails if the file already exists.",
@@ -430,8 +485,10 @@ def schemas_for(allowed: list[str], include_delegate: bool = False) -> list[dict
 def execute_tool(executor: ToolExecutor, name: str, args: dict) -> str:
     """Dispatch one tool call. Always returns a string; errors are strings."""
     try:
+        if name == "list_files":
+            return executor.list_files(args.get("path") or ".")
         if name == "read_file":
-            return executor.read_file(args["path"], args.get("offset", 1), args.get("limit", 2000))
+            return executor.read_file(args["path"], args.get("offset", 1), args.get("limit", 500))
         if name == "write_file":
             return executor.write_file(args["path"], args["content"])
         if name == "edit_file":

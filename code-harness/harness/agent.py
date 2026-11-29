@@ -16,7 +16,10 @@ from .tools import ToolExecutor, execute_tool, schemas_for
 
 CORE_PROMPT = """You are an agent of AGO CODE HARNESS, working inside one project directory.
 Rules:
+- FIRST call list_files to see the project structure. Never guess that a path exists.
 - Use tools to inspect before you edit. Never guess file contents.
+- Read only the files you need, in ranges. Big files are paged for a reason: pulling
+  whole files into context wastes your step budget.
 - Make small edits, then run the relevant tests right away. Fix failures before moving on.
 - Existing files change ONLY through edit_file (exact match). Never rewrite a whole existing file.
 - Work only inside the project. Do not try to read .env, keys or credential files; the guard refuses them.
@@ -64,7 +67,9 @@ class AgentRunner:
 
     # -- prompt ----------------------------------------------------------------
     def _system_prompt(self, profile: AgentProfile, mode: str, allow_delegate: bool) -> str:
-        parts = [CORE_PROMPT]
+        parts = [CORE_PROMPT,
+                 f"Project root: {self.root} — every tool path is relative to it. "
+                 f"You have at most {profile.max_steps} steps; budget them."]
         for name in ("AGENTS.md", "CLAUDE.md"):
             f = self.root / name
             if f.is_file():
@@ -193,9 +198,39 @@ class AgentRunner:
                 status = "error_loop"
                 final_text = "Stopped: repeated invalid tool-call arguments."
                 break
+            if step == profile.max_steps - 2 and profile.max_steps >= 5:
+                messages.append({"role": "user", "content":
+                                 "[harness] You have 2 steps left. Stop exploring: finish the "
+                                 "task now, or use your next reply as the final summary of "
+                                 "what you found and what remains."})
+                steps_log.append(f"step {step}: harness nudge (2 steps left)")
             self._save_session(session_id, task, profile, mode, messages, status="running", steps=step)
         else:
-            final_text = final_text or f"Reached the step limit ({profile.max_steps})."
+            # Step budget exhausted: do not end on a bare error. One last
+            # no-tools call forces the model to hand back whatever it has —
+            # a partial review beats "Reached the step limit" (measured
+            # 2026-11-30: a repo review died with zero findings delivered).
+            final_text = f"Reached the step limit ({profile.max_steps})."
+            try:
+                messages.append({"role": "user", "content":
+                                 "[harness] The step limit is reached and tools are now off. "
+                                 "Write your final summary from what you have ALREADY "
+                                 "inspected: concrete findings first (with file paths), "
+                                 "then what is done, then what remains unchecked."})
+                body = self.client.chat(profile.model, messages, tools=None,
+                                        max_tokens=max(profile.max_tokens, 1024))
+                usage = body.get("usage") or {}
+                for k in usage_total:
+                    usage_total[k] += int(usage.get(k) or 0)
+                choices = body.get("choices") or []
+                msg = (choices[0].get("message") if choices else None) or {}
+                summary = (msg.get("content") or "").strip()
+                if summary:
+                    final_text = (f"[step limit reached at {profile.max_steps} — partial "
+                                  f"summary from the model]\n\n{summary}")
+                    steps_log.append("wrap-up: final summary collected after step limit")
+            except Exception as exc:  # wrap-up is best-effort; keep the limit message
+                steps_log.append(f"wrap-up failed: {type(exc).__name__}: {exc}")
 
         elapsed = round(time.time() - t0, 1)
         diff_stat, diff = git_diff(root)
