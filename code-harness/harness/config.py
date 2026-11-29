@@ -17,6 +17,21 @@ ALL_TOOLS = ["list_files", "read_file", "write_file", "edit_file", "search_code"
 READONLY_TOOLS = ["list_files", "read_file", "search_code", "web_search", "web_fetch"]
 
 
+REVIEW_PROTOCOL = """Structured review protocol:
+- The harness already measured the project map (file tree, sizes, entry points, test commands) — it is in the system prompt. Trust it. Do NOT spend steps re-listing the project; orientation is at most 1/3 of your step budget.
+- Then pick the highest-risk code — entry points, the largest files, state and data handling, anything touching money, auth or external input — and READ it properly, in ranges. Skimming everything shallowly is a failed review.
+- Your final message is findings only, in this shape:
+  1. Findings, most severe first. Each one: [critical|major|minor] path:line — what is wrong, the evidence you actually read, and the impact.
+  2. "Checked, no issues found": the areas you genuinely read and cleared.
+  3. "Not checked": everything you did not reach. Say so plainly.
+- Never narrate process ("I looked at X") without a finding attached. Never report step counts or your own tool usage. Never state facts about a file you did not actually read.
+- If you run out of steps, the same format applies to what you have: partial findings beat a tour of the project."""
+
+_OLD_REVIEWER_EXTRA = ("Review only. Do not edit files. "
+                       "Point out defects with file and line references.")
+REVIEWER_EXTRA = "Review only. Do not edit files.\n" + REVIEW_PROTOCOL
+
+
 @dataclass
 class AgentProfile:
     name: str = "main"
@@ -24,7 +39,6 @@ class AgentProfile:
     model: str = "glm-5.3-flash"
     enabled: bool = True
     max_steps: int = 40
-    max_tokens: int = 4096
     tools: list[str] = field(default_factory=lambda: list(ALL_TOOLS))
     system_prompt_extra: str = ""
 
@@ -65,8 +79,7 @@ class HarnessConfig:
             AgentProfile(name="reviewer", role="diff review and test verification",
                          model="claude-haiku-5-5", max_steps=30,
                          tools=["list_files", "read_file", "search_code", "run_command"],
-                         system_prompt_extra="Review only. Do not edit files. "
-                                             "Point out defects with file and line references."),
+                         system_prompt_extra=REVIEWER_EXTRA),
         ]
         return cfg
 
@@ -86,6 +99,12 @@ class HarnessConfig:
         for prof in [cfg.main, *cfg.subagents]:
             if "list_files" not in prof.tools:
                 prof.tools = ["list_files", *prof.tools]
+        # Compat migration: a reviewer still carrying the pre-2026-11-30
+        # one-line prompt (i.e. the untouched old default) is upgraded to
+        # the structured review protocol. Customized prompts are kept.
+        for prof in cfg.subagents:
+            if prof.name == "reviewer" and prof.system_prompt_extra == _OLD_REVIEWER_EXTRA:
+                prof.system_prompt_extra = REVIEWER_EXTRA
         return cfg
 
     def to_dict(self) -> dict:

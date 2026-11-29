@@ -12,11 +12,14 @@ from pathlib import Path
 
 from .config import READONLY_TOOLS, AgentProfile, HarnessConfig
 from .deepai import DeepAIClient
+from .prepass import build_project_map
 from .tools import ToolExecutor, execute_tool, schemas_for
 
 CORE_PROMPT = """You are an agent of AGO CODE HARNESS, working inside one project directory.
 Rules:
-- FIRST call list_files to see the project structure. Never guess that a path exists.
+- A project map measured by the harness is provided in the system prompt (file tree,
+  sizes, entry points, test commands). Trust it; call list_files only when you need
+  one directory in more detail. Never guess that a path exists.
 - Use tools to inspect before you edit. Never guess file contents.
 - Read only the files you need, in ranges. Big files are paged for a reason: pulling
   whole files into context wastes your step budget.
@@ -87,6 +90,13 @@ class AgentRunner:
         parts = [CORE_PROMPT,
                  f"Project root: {self.root} — every tool path is relative to it. "
                  f"You have at most {profile.max_steps} steps; budget them."]
+        project_map = getattr(self, "_project_map", None)
+        if project_map is None:
+            project_map = build_project_map(self.root)
+            self._project_map = project_map
+        if project_map:
+            parts.append("# Project map (measured by the harness before this run — "
+                         "trust it, do not spend steps re-deriving it)\n" + project_map)
         for name in ("AGENTS.md", "CLAUDE.md"):
             f = self.root / name
             if f.is_file():
@@ -147,8 +157,7 @@ class AgentRunner:
         t0 = time.time()
 
         for step in range(1, profile.max_steps + 1):
-            body = self.client.chat(profile.model, messages, tools=schemas,
-                                    max_tokens=max(profile.max_tokens, 1024))
+            body = self.client.chat(profile.model, messages, tools=schemas)
             usage = body.get("usage") or {}
             for k in usage_total:
                 usage_total[k] += int(usage.get(k) or 0)
@@ -234,8 +243,7 @@ class AgentRunner:
                                  "Write your final summary from what you have ALREADY "
                                  "inspected: concrete findings first (with file paths), "
                                  "then what is done, then what remains unchecked."})
-                body = self.client.chat(profile.model, messages, tools=None,
-                                        max_tokens=max(profile.max_tokens, 1024))
+                body = self.client.chat(profile.model, messages, tools=None)
                 usage = body.get("usage") or {}
                 for k in usage_total:
                     usage_total[k] += int(usage.get(k) or 0)

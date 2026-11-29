@@ -212,14 +212,20 @@ max-height:300px;overflow:auto;font-size:12px;white-space:pre-wrap}
 const ALL_TOOLS=["list_files","read_file","write_file","edit_file","search_code","run_command","web_search","web_fetch"];
 let CFG=null, MODELS=[];
 const $=id=>document.getElementById(id);
+function modelOptions(cur){
+  const ids=[...MODELS]; if(cur&&!ids.includes(cur)) ids.unshift(cur);
+  return ids.map(id=>`<option value="${id}" ${id===cur?"selected":""}>${id}</option>`).join("");
+}
+function fillModelSelects(){
+  document.querySelectorAll('select[data-k="model"]').forEach(sel=>{sel.innerHTML=modelOptions(sel.value)});
+}
 function profileForm(p, prefix){
   const tools=ALL_TOOLS.map(t=>`<label><input type="checkbox" data-p="${prefix}" data-k="tool:${t}" ${p.tools.includes(t)?"checked":""}>${t}</label>`).join("");
   return `<div class="grid">
   <div><label>名前</label><input data-p="${prefix}" data-k="name" value="${p.name||""}"></div>
   <div><label>役割</label><input data-p="${prefix}" data-k="role" value="${p.role||""}"></div>
-  <div><label>モデル（free のみ）</label><input data-p="${prefix}" data-k="model" list="models" value="${p.model||""}"></div>
+  <div><label>モデル（free から自動取得）</label><select data-p="${prefix}" data-k="model">${modelOptions(p.model||"")}</select></div>
   <div><label>最大ステップ</label><input type="number" data-p="${prefix}" data-k="max_steps" value="${p.max_steps||40}"></div>
-  <div><label>max_tokens</label><input type="number" data-p="${prefix}" data-k="max_tokens" value="${p.max_tokens||4096}"></div>
   <div><label class="chk"><input type="checkbox" data-p="${prefix}" data-k="enabled" ${p.enabled?"checked":""}> 有効</label></div>
   <div style="grid-column:1/-1"><label>使用ツール</label><div class="tools">${tools}</div></div>
   <div style="grid-column:1/-1"><label>追加 system prompt</label><textarea data-p="${prefix}" data-k="system_prompt_extra">${p.system_prompt_extra||""}</textarea></div>
@@ -231,7 +237,7 @@ function readProfile(prefix, base){
   const tools=ALL_TOOLS.filter(t=>{const el=document.querySelector(`[data-p="${prefix}"][data-k="tool:${t}"]`);return el&&el.checked});
   return {name:get("name").value, role:get("role").value, model:get("model").value,
     enabled:get("enabled").checked, max_steps:+get("max_steps").value||40,
-    max_tokens:+get("max_tokens").value||4096, tools,
+    tools,
     system_prompt_extra:get("system_prompt_extra").value};
 }
 function render(){
@@ -255,7 +261,7 @@ function collect(){
   CFG.settings.command_timeout=+$("set-timeout").value||120;
   CFG.settings.web_search_enabled=$("set-web").checked;
 }
-$("add-sub").onclick=()=>{collect();CFG.subagents.push({name:"sub"+(CFG.subagents.length+1),role:"",model:MODELS[0]||"glm-5.3-flash",enabled:true,max_steps:20,max_tokens:4096,tools:[...ALL_TOOLS],system_prompt_extra:""});render()};
+$("add-sub").onclick=()=>{collect();CFG.subagents.push({name:"sub"+(CFG.subagents.length+1),role:"",model:MODELS[0]||"glm-5.3-flash",enabled:true,max_steps:20,tools:[...ALL_TOOLS],system_prompt_extra:""});render()};
 $("save").onclick=async()=>{collect();
   const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({config:CFG})});
   const j=await r.json();$("save-msg").textContent=r.ok?("保存しました: "+j.path):("エラー: "+j.error)};
@@ -283,7 +289,7 @@ async function loadSessions(){
   CFG=j.config;$("cfgpath").textContent=j.path;render();loadSessions();
   try{const mr=await fetch("/api/models");const mj=await mr.json();
     MODELS=(mj.models||[]).map(m=>m.id);
-    $("models").innerHTML=MODELS.map(id=>`<option value="${id}">`).join("");
+    fillModelSelects();
   }catch(e){}
 })();
 </script></body></html>

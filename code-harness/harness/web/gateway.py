@@ -62,11 +62,12 @@ class ModelGateway:
         if not self.valid(token):
             return 401, {"error": "invalid run token"}
         try:
+            mt = payload.get("max_tokens")
             body = self.client.chat(
                 str(payload.get("model", "")),
                 payload.get("messages") or [],
                 tools=payload.get("tools"),
-                max_tokens=int(payload.get("max_tokens") or 4096),
+                max_tokens=int(mt) if mt else None,
                 tool_choice=str(payload.get("tool_choice") or "auto"))
             return 200, body
         except DeepAIError as exc:
