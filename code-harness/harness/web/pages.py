@@ -116,13 +116,25 @@ padding:10px 12px;display:grid;gap:6px;position:sticky;bottom:12px;z-index:5}
 .composer textarea:focus{box-shadow:none}
 .composer .ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .composer select{width:auto;padding:6px 10px;border-radius:999px;font-size:12.5px}
-.plus-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:#fff;
-font-size:19px;line-height:1;display:grid;place-items:center;cursor:pointer;color:var(--tx);padding:0}
-.plus-btn:hover{background:var(--soft);opacity:1}
 .send-btn{width:38px;height:38px;border-radius:50%;background:var(--ink);color:#fff;border:0;
 display:grid;place-items:center;cursor:pointer;margin-left:auto;padding:0}
 .send-btn:hover{opacity:.85}
 .menu-wrap{position:relative}
+.picker-chip{display:flex;gap:7px;align-items:center;background:var(--soft);border:0;border-radius:999px;
+padding:8px 13px;font-size:13px;font-weight:600;color:var(--tx);cursor:pointer}
+.picker-chip:hover{background:#e8e6e0;opacity:1}
+.menu.up{top:auto;bottom:calc(100% + 10px);left:0;right:auto;min-width:290px}
+.pk-label{font-size:11px;color:var(--mut);padding:8px 10px 3px}
+.pk-item{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:none;border:0;
+padding:8px 10px;border-radius:12px;cursor:pointer;color:var(--tx)}
+.pk-item:hover{background:var(--soft);opacity:1}
+.pk-item.sel{background:var(--soft)}
+.pk-item .nm{font-weight:650;font-size:13.5px}
+.pk-item .ds{font-size:11.5px;color:var(--mut)}
+.pk-item .ck{margin-left:auto;color:var(--acc);font-weight:700;flex-shrink:0}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:var(--soft);border:0;border-radius:999px;padding:8px 14px;font-size:13px;cursor:pointer;color:var(--tx)}
+.chip:hover{background:#e8e6e0;opacity:1}
 .menu{position:absolute;top:calc(100% + 8px);right:0;background:#fff;border:1px solid var(--line);
 border-radius:18px;box-shadow:0 8px 30px rgba(27,27,31,.14);padding:6px;min-width:210px;z-index:80}
 .menu.left{left:0;right:auto}
@@ -217,6 +229,7 @@ function fmtTime(ts){if(!ts) return "";const d=new Date(ts*1000);
 function prLinks(r){try{const u=JSON.parse(r.pr_urls||"[]");if(u.length) return u}catch(e){}
   return r.pr_url?[r.pr_url]:[]}
 let ME=null, CFG=null, PROJECTS=[], REPOS=[], pollTimer=null, curProject=null, focusRun=null;
+let LASTP=null, LASTM="accept-edits";
 
 async function boot(){
   ME=await api("/api/me");
@@ -388,18 +401,30 @@ async function viewProject(id, keepDraft){
   <div class="row" style="gap:6px">${(p.repos||[]).map(r=>`<span class="badge">${escapeHtml(r)}</span>`).join("")||'<span class="badge">blank</span>'}
   <span class="mut">${runs.length} 件の実行</span></div>
   <div class="thread" id="thread">
-  ${runs.length?runs.map(r=>exchangeHtml(r,p)).join(""):'<p class="mut">まだ実行がありません。下の入力欄からタスクを送ってください。</p>'}
+  ${runs.length?runs.map(r=>exchangeHtml(r,p)).join(""):`<p class="mut">まだ実行がありません。下の入力欄からタスクを送ってください。</p>
+  <div class="chips">
+    <button class="chip" data-sug="このプロジェクトの構成を説明して">構成を説明して</button>
+    <button class="chip" data-sug="README を作って">README を作って</button>
+    <button class="chip" data-sug="テストを実行して結果を教えて">テストを実行して</button>
+    <button class="chip" data-sug="コードをレビューして問題点を挙げて">レビューして</button>
+  </div>`}
   </div>
   <div class="composer">
-    <div class="ctl hidden" id="composer-opts">
-      <select id="profile">${["main",...CFG.subagents.filter(s=>s.enabled).map(s=>s.name)].map(n=>`<option>${escapeHtml(n)}</option>`).join("")}</select>
-      <select id="mode"><option value="plan">plan（計画のみ）</option>
-      <option value="accept-edits" selected>accept-edits</option><option value="auto">auto</option></select>
-      <span class="mut">プロファイルとモード</span>
-    </div>
     <textarea id="task" placeholder="タスクを入力（例: calc.py の add のバグを直してテストを通して）">${escapeHtml(draft)}</textarea>
     <div class="ctl">
-      <button class="plus-btn" id="opts-btn" title="プロファイルとモード" aria-label="オプション">+</button>
+      <div class="menu-wrap">
+        <button class="picker-chip" id="picker-btn" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0-4 10.5c.8.7 1 1.5 1 2.5h6c0-1 .2-1.8 1-2.5A6 6 0 0 0 12 3z"/><path d="M9 19h6"/><path d="M10 22h4"/></svg>
+        <span id="picker-label"></span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="menu up hidden" id="picker-menu">
+          <div class="pk-label">プロファイル（モデル）</div>
+          <div id="pk-profiles"></div>
+          <div class="pk-label">モード</div>
+          <div id="pk-modes"></div>
+        </div>
+      </div>
       <span class="mut" id="run-msg"></span>
       <button class="send-btn" id="run-btn" title="実行する" aria-label="実行する">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
@@ -415,7 +440,27 @@ async function viewProject(id, keepDraft){
   });
   document.querySelectorAll("[data-detail]").forEach(b=>b.onclick=()=>toggleDetail(b));
   document.querySelectorAll("[data-ship]").forEach(b=>b.onclick=()=>shipRun(b.dataset.ship));
-  $("#opts-btn").onclick=()=>$("#composer-opts").classList.toggle("hidden");
+  document.querySelectorAll("[data-sug]").forEach(b=>b.onclick=()=>{const t=$("#task");t.value=b.dataset.sug;t.focus()});
+  const PROFILES=[{name:"main",model:CFG.main.model,role:CFG.main.role},
+    ...CFG.subagents.filter(s=>s.enabled).map(s=>({name:s.name,model:s.model,role:s.role}))];
+  const MODES=[["plan","計画のみ（ファイルを変更しない）"],["accept-edits","編集を自動で進める"],["auto","確認なしで全部自動"]];
+  let selP=(LASTP&&PROFILES.some(pf=>pf.name===LASTP))?LASTP:PROFILES[0].name, selM=LASTM;
+  const drawPicker=()=>{
+    $("#picker-label").textContent=selP+" · "+selM;
+    $("#pk-profiles").innerHTML=PROFILES.map(pf=>`<button class="pk-item${pf.name===selP?" sel":""}" data-pk-p="${escapeHtml(pf.name)}">
+      <span><span class="nm">${escapeHtml(pf.name)}</span><br><span class="ds">${escapeHtml(pf.model||"")}${pf.role?" — "+escapeHtml(pf.role):""}</span></span>
+      ${pf.name===selP?'<span class="ck">✓</span>':""}</button>`).join("");
+    $("#pk-modes").innerHTML=MODES.map(([v,d])=>`<button class="pk-item${v===selM?" sel":""}" data-pk-m="${v}">
+      <span><span class="nm">${v}</span><br><span class="ds">${d}</span></span>
+      ${v===selM?'<span class="ck">✓</span>':""}</button>`).join("");
+    document.querySelectorAll("[data-pk-p]").forEach(b=>b.onclick=()=>{selP=b.dataset.pkP;LASTP=selP;drawPicker()});
+    document.querySelectorAll("[data-pk-m]").forEach(b=>b.onclick=()=>{selM=b.dataset.pkM;LASTM=selM;drawPicker()});
+  };
+  drawPicker();
+  $("#picker-btn").onclick=e=>{e.stopPropagation();
+    const m=$("#picker-menu"), was=m.classList.contains("hidden");
+    document.querySelectorAll(".menu").forEach(x=>x.classList.add("hidden"));
+    if(was) m.classList.remove("hidden")};
   $("#run-btn").onclick=sendRun;
   $("#task").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)) sendRun()});
   if(focusRun){const el=document.getElementById("exch-"+focusRun); if(el) el.scrollIntoView({block:"center"}); focusRun=null}
@@ -426,7 +471,7 @@ async function viewProject(id, keepDraft){
     const task=$("#task").value.trim(); if(!task) return;
     $("#run-msg").textContent="投入中…";
     try{await api("/api/projects/"+id+"/runs",{method:"POST",
-      body:JSON.stringify({task,profile:$("#profile").value,mode:$("#mode").value})});
+      body:JSON.stringify({task,profile:selP,mode:selM})});
       $("#task").value=""; viewProject(id);
     }catch(e){$("#run-msg").textContent="エラー: "+e.message}
   }
