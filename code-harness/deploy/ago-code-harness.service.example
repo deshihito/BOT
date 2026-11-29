@@ -1,0 +1,23 @@
+[Unit]
+Description=AGO CODE HARNESS Web (DeepAI free-model coding agent)
+After=network.target
+
+[Service]
+Type=simple
+User=luna
+Group=luna
+WorkingDirectory=/home/luna/BOT/code-harness
+EnvironmentFile=/etc/ago-code-harness.env
+Environment=AGO_WEB_BASE_URL=https://agobot.app
+Environment=AGO_WEB_BASE_PATH=/code
+Environment=AGO_WEB_DATA=/srv/supabase-data/ago-code-harness
+ExecStart=/usr/bin/python3 ago_harness.py web --port 8770
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/srv/supabase-data/ago-code-harness
+
+[Install]
+WantedBy=multi-user.target
