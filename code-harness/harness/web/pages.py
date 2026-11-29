@@ -168,7 +168,7 @@ APP_HTML = r"""<!DOCTYPE html>
 <div class="layout">
 <aside id="sidebar">
   <div class="side-head"><img src="__BASE__/logo.png" alt=""><div>
-  <strong>AGO CODE HARNESS</strong><span>free モデルだけで回す</span></div></div>
+  <strong>AGO CODE HARNESS</strong></div></div>
   <nav>
     <button class="nav-item" data-nav="/">ダッシュボード</button>
     <div class="side-label">プロジェクト</div>
@@ -238,7 +238,7 @@ async function boot(){
     $("#app").innerHTML=`<section class="card login-card">
     <img src="__BASE__/logo.png" alt="">
     <h2 style="margin:0">AGO CODE HARNESS</h2>
-    <p class="mut" style="margin:0">free モデルだけで回すコーディングエージェント。<br>利用には Discord ログインが必要です。</p>
+    <p class="mut" style="margin:0">利用には Discord ログインが必要です。</p>
     <a class="btn" href="__BASE__/auth/discord">Discord でログイン</a>
     ${ME.dev_login?'<a class="btn sub" href="__BASE__/auth/dev">開発用ログイン（テスト環境）</a>':""}
     </section>`;
