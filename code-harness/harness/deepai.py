@@ -293,6 +293,7 @@ class GatewayClient:
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
+        self._models_cache: list[dict] | None = None
 
     def _post(self, path: str, payload: dict) -> dict:
         req = urllib.request.Request(
@@ -316,11 +317,30 @@ class GatewayClient:
             raise NotFreeModelError(body.get("error") or f"{model} is not a free model")
 
     def free_models(self) -> list[dict]:
-        req = urllib.request.Request(
-            self.base_url + "/internal/model/models",
-            headers={"Authorization": f"Bearer {self.token}"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8")).get("models", [])
+        if self._models_cache is None:
+            req = urllib.request.Request(
+                self.base_url + "/internal/model/models",
+                headers={"Authorization": f"Bearer {self.token}"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                self._models_cache = json.loads(
+                    resp.read().decode("utf-8")).get("models", [])
+        return self._models_cache
+
+    def _catalog_int(self, model: str, field: str) -> int | None:
+        for m in self.free_models():
+            if m.get("id") == model:
+                try:
+                    value = int(str(m.get(field)).strip())
+                except (TypeError, ValueError):
+                    return None
+                return value if value > 0 else None
+        return None
+
+    def model_max_tokens(self, model: str) -> int | None:
+        return self._catalog_int(model, "maxTokens")
+
+    def model_context_window(self, model: str) -> int | None:
+        return self._catalog_int(model, "contextWindow")
 
     def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None,
              max_tokens: int | None = None, tool_choice: str = "auto") -> dict:
