@@ -200,7 +200,7 @@ SETTINGS_HTML = r"""<!DOCTYPE html>
 </main>
 <datalist id="models"></datalist>
 <script>
-const ALL_TOOLS=["read_file","write_file","edit_file","search_code","run_command","web_search","web_fetch"];
+const ALL_TOOLS=["list_files","read_file","write_file","edit_file","search_code","run_command","web_search","web_fetch"];
 let CFG=null, MODELS=[];
 const BASE="__BASE__";
 const $=id=>document.getElementById(id);

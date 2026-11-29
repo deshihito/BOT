@@ -12,9 +12,9 @@ import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-ALL_TOOLS = ["read_file", "write_file", "edit_file", "search_code",
+ALL_TOOLS = ["list_files", "read_file", "write_file", "edit_file", "search_code",
              "run_command", "web_search", "web_fetch"]
-READONLY_TOOLS = ["read_file", "search_code", "web_search", "web_fetch"]
+READONLY_TOOLS = ["list_files", "read_file", "search_code", "web_search", "web_fetch"]
 
 
 @dataclass
@@ -63,8 +63,8 @@ class HarnessConfig:
                          model="glm-5.3-flash", max_steps=40,
                          tools=list(ALL_TOOLS)),
             AgentProfile(name="reviewer", role="diff review and test verification",
-                         model="claude-haiku-5-5", max_steps=20,
-                         tools=["read_file", "search_code", "run_command"],
+                         model="claude-haiku-5-5", max_steps=30,
+                         tools=["list_files", "read_file", "search_code", "run_command"],
                          system_prompt_extra="Review only. Do not edit files. "
                                              "Point out defects with file and line references."),
         ]
@@ -80,6 +80,12 @@ class HarnessConfig:
         if "settings" in d:
             known = {f for f in GlobalSettings.__dataclass_fields__}
             cfg.settings = GlobalSettings(**{k: v for k, v in d["settings"].items() if k in known})
+        # Compat migration: profiles saved before list_files existed get it
+        # added — it is read-only and every profile needs a way to see the
+        # project structure (measured failure without it, 2026-11-30).
+        for prof in [cfg.main, *cfg.subagents]:
+            if "list_files" not in prof.tools:
+                prof.tools = ["list_files", *prof.tools]
         return cfg
 
     def to_dict(self) -> dict:
