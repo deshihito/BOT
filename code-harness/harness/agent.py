@@ -17,6 +17,9 @@ from .tools import ToolExecutor, execute_tool, schemas_for
 
 CORE_PROMPT = """You are an agent of AGO CODE HARNESS, working inside one project directory.
 Rules:
+- Always reply in the same language as the user's task message: a task written in
+  Japanese gets a Japanese reply, including the final summary and review findings.
+  Keep code, file paths and identifiers unchanged.
 - A project map measured by the harness is provided in the system prompt (file tree,
   sizes, entry points, test commands). Trust it; call list_files only when you need
   one directory in more detail. Never guess that a path exists.
