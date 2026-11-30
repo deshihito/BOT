@@ -77,7 +77,7 @@ class HarnessConfig:
                          model="glm-5.3-flash", max_steps=40,
                          tools=list(ALL_TOOLS)),
             AgentProfile(name="reviewer", role="diff review and test verification",
-                         model="claude-haiku-5-5", max_steps=30,
+                         model="qwen-3.8-flash", max_steps=30,
                          tools=["list_files", "read_file", "search_code", "run_command"],
                          system_prompt_extra=REVIEWER_EXTRA),
         ]
