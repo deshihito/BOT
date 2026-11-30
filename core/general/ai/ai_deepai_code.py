@@ -346,8 +346,12 @@ async def fetch_theos() -> dict[str, Any] | None:
 
 
 async def chat(model_id: str, messages: list[dict[str, Any]], *,
-               max_tokens: int = 1200) -> str:
-    """deepaicode:: 付き、または素のモデルIDで1回だけ呼び出す。"""
+               max_tokens: int = 1200, timeout_seconds: float | None = None) -> str:
+    """deepaicode:: 付き、または素のモデルIDで1回だけ呼び出す。
+
+    timeout_seconds を渡すと生成リクエスト側のセッションタイムアウトを
+    既定 (45秒) から差し替える（長文脈の常駐AI等、生成が長引く経路用）。
+    """
     global _lane_version
     if not api_key():
         raise DeepAICodeAuthError(
@@ -362,7 +366,8 @@ async def chat(model_id: str, messages: list[dict[str, Any]], *,
     if total_chars > MAX_PROMPT_CHARS:
         raise DeepAICodeError("DeepAI Codeへ送る内容は32,000文字までです。")
     payload = {"model": bare, "messages": shaped, "max_tokens": max_tokens}
-    async with aiohttp.ClientSession(timeout=TIMEOUT) as session:
+    timeout = aiohttp.ClientTimeout(total=timeout_seconds) if timeout_seconds else TIMEOUT
+    async with aiohttp.ClientSession(timeout=timeout) as session:
         lane = await _resolve_lane(session)
         status, data, headers = await _request(
             session, "POST", "/deepai_code/chat/completions", lane=lane, json=payload
