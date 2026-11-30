@@ -34,9 +34,19 @@ def _cmd_run(args) -> int:
         profile.model = args.model
     if args.max_steps:
         profile.max_steps = args.max_steps
+    session_id = args.session
+    if args.resume and not session_id:
+        sdir = Path(args.dir).resolve() / ".ago-harness" / "sessions"
+        files = sorted(sdir.glob("*.json"), key=lambda p: p.stat().st_mtime) \
+            if sdir.exists() else []
+        if files:
+            session_id = files[-1].stem
+    if args.resume and session_id:
+        print(f"resuming session {session_id}")
     runner = AgentRunner(cfg, args.dir)
     try:
         result = runner.run(args.task, profile, mode=args.mode,
+                            session_id=session_id, resume=args.resume,
                             create_branch=not args.no_branch)
     except DeepAIError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -105,6 +115,9 @@ def main(argv: list[str] | None = None) -> int:
                        choices=["plan", "accept-edits", "auto"])
     p_run.add_argument("--max-steps", type=int)
     p_run.add_argument("--no-branch", action="store_true", help="do not create a harness branch")
+    p_run.add_argument("--session", help="session id to continue (with --resume)")
+    p_run.add_argument("--resume", action="store_true",
+                       help="carry the session's earlier turns into this run")
     p_run.set_defaults(func=_cmd_run)
 
     p_models = sub.add_parser("models", help="list free (unmetered) models")

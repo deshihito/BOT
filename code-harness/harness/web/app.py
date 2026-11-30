@@ -197,6 +197,7 @@ class WebApp:
         self._tokens[job["id"]] = token
         spec = {
             "task": job["task"], "profile_name": job["profile"], "mode": job["mode"],
+            "session_id": f"web-{project['id']}", "resume": True,
             "workspace": str(workspace),
             "config": self.harness_config().to_dict(),
             "gateway_url": f"http://127.0.0.1:{self.port}{self.base_path}",

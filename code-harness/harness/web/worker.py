@@ -40,7 +40,8 @@ def main(spec_path: str) -> int:
         runner = AgentRunner(cfg, spec["workspace"], client=client, log=_log,
                              client_factory=factory)
         result = runner.run(spec["task"], profile, mode=spec.get("mode", "accept-edits"),
-                            create_branch=False)
+                            session_id=spec.get("session_id"),
+                            resume=bool(spec.get("resume")), create_branch=False)
         result_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
         return 0 if result.get("status") == "completed" else 3
     except Exception as exc:
