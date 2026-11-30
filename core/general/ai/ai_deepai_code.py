@@ -365,7 +365,10 @@ async def chat(model_id: str, messages: list[dict[str, Any]], *,
     total_chars = sum(len(str(message.get("content", ""))) for message in shaped)
     if total_chars > MAX_PROMPT_CHARS:
         raise DeepAICodeError("DeepAI Codeへ送る内容は32,000文字までです。")
-    payload = {"model": bare, "messages": shaped, "max_tokens": max_tokens}
+    # stream を明示しないと上流は SSE (text/event-stream) で返し、
+    # _request が JSON でない本文を読み捨てるため回答が取れない
+    # （2026-11-30 に Pi 実機で実証）。必ず False を送る。
+    payload = {"model": bare, "messages": shaped, "max_tokens": max_tokens, "stream": False}
     timeout = aiohttp.ClientTimeout(total=timeout_seconds) if timeout_seconds else TIMEOUT
     async with aiohttp.ClientSession(timeout=timeout) as session:
         lane = await _resolve_lane(session)
