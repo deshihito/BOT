@@ -34,6 +34,7 @@ GAME_RESTORE_COG_IDS = {
     "Gomoku": "gomoku",
     "Connect4": "connect4",
     "JinrouCog": "jinrou",
+    "TrpgCog": "trpg",
 }
 
 # vc_features セクションを使う復旧対象 cog 名 → 機能名（同上）
@@ -191,7 +192,7 @@ class MyBot(commands.Bot):
                              "RecordingCog", "KaraokeCog", "VoiceChangerCog",
                              "Shogi", "Chess", "Othello", "Daifugo", "Babanuki",
                              "Shinkei", "OdaiShiritori", "Uno", "Wordle",
-                             "Gomoku", "Connect4", "JinrouCog"):
+                             "Gomoku", "Connect4", "JinrouCog", "TrpgCog"):
                 cog = self.get_cog(cog_name)
                 restore = getattr(cog, "restore_after_restart", None)
                 if restore is None:

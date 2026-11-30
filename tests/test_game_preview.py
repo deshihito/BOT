@@ -24,7 +24,7 @@ from core.game.hub.game_guides import (
 from core.game.hub.game_v2 import GamePanelView, LobbyView
 from core.game.hub.cog import GAME_COGS, GameHub, GameSelect, detail_embed, game_select_pages, select_label
 
-EXPECTED_PREVIEW = {"wirecut", "liardice", "ito", "hanabi", "hoshi"}
+EXPECTED_PREVIEW = {"wirecut", "liardice", "ito", "hanabi", "hoshi", "trpg"}
 
 
 def panel_text(view) -> str:
