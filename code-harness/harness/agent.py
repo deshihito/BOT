@@ -134,7 +134,8 @@ class AgentRunner:
             branch = f"harness/{_slug(task)}-{stamp[-6:]}"
             code, out = _git(root, "checkout", "-b", branch)
             branch_note = f"branch {branch}" if code == 0 else f"branch creation skipped: {out.strip()[:120]}"
-            self.log(f"[harness] {branch_note}")
+            self.log(f"作業ブランチ {branch} を作った" if code == 0
+                     else "作業ブランチは作らなかった")
 
         allowed = list(profile.tools)
         if mode == "plan":
@@ -184,6 +185,7 @@ class AgentRunner:
                         ]
                         checkpoints += 1
                         last_checkpoint_step = step
+                        self.log("ここまでの所見をメモにまとめた（文脈を節約して続行）")
             try:
                 body = self.client.chat(profile.model, messages, tools=schemas)
             except DeepAIError as exc:
@@ -194,6 +196,7 @@ class AgentRunner:
                 # fall through to the wrap-up, which compacts and retries.
                 status = "context_limit"
                 steps_log.append(f"step {step}: context window exceeded; switching to wrap-up")
+                self.log("文脈の上限に達したため、まとめに切り替える")
                 break
             usage = body.get("usage") or {}
             for k in usage_total:
@@ -207,6 +210,7 @@ class AgentRunner:
                 final_text = msg.get("content") or ""
                 status = "completed"
                 steps_log.append(f"step {step}: final answer ({finish})")
+                self.log("最終回答を書いた")
                 break
 
             # execute tool calls; delegate calls may run in parallel
@@ -224,18 +228,21 @@ class AgentRunner:
                     bad_calls += 1
                     results[tc.get("id", "")] = f"ERROR: arguments were not valid JSON: {exc}"
                     steps_log.append(f"step {step}: BAD tool call args for {name}")
+                    self.log("ツールの呼び出し形式が不正だった")
                     continue
                 allowed_names = {s["function"]["name"] for s in schemas}
                 if name not in allowed_names:
                     results[tc.get("id", "")] = (
                         f"ERROR: tool {name} is not available for this profile/mode")
                     steps_log.append(f"step {step}: {name} refused (not in allowed tools)")
+                    self.log(f"{name} はこのモードでは使えないため実行しなかった")
                 elif name == "delegate_task" and can_delegate:
                     delegate_calls.append((tc, args))
                 else:
                     results[tc.get("id", "")] = execute_tool(executor, name, args)
                     steps_log.append(f"step {step}: {name}({_brief(args)}) -> {_brief_result(results[tc.get('id', '')])}")
-                self.log(f"[harness] step {step}: {name}")
+                    self.log(describe_action(
+                        name, args, failed=results[tc.get("id", "")].startswith("ERROR")))
 
             if delegate_calls:
                 with ThreadPoolExecutor(max_workers=max(1, self.config.settings.parallelism)) as pool:
@@ -243,6 +250,10 @@ class AgentRunner:
                     for fut, tc in futures.items():
                         results[tc.get("id", "")] = fut.result()
                         steps_log.append(f"step {step}: delegate_task -> {_brief_result(results[tc.get('id', '')])}")
+                    for tc, args in delegate_calls:
+                        self.log(describe_action(
+                            "delegate_task", args,
+                            failed=results.get(tc.get("id", ""), "").startswith("ERROR")))
 
             for tc in tool_calls:
                 result = results.get(tc.get("id", ""), "ERROR: no result")
@@ -281,6 +292,7 @@ class AgentRunner:
             if summary:
                 final_text = (f"[{reason} — partial summary from the model]\n\n{summary}")
                 steps_log.append(f"wrap-up: final summary collected ({reason})")
+                self.log("最終まとめを書いた")
 
         elapsed = round(time.time() - t0, 1)
         diff_stat, diff = git_diff(root)
@@ -455,6 +467,49 @@ def _est_tokens(messages: list[dict]) -> int:
         return len(json.dumps(messages, ensure_ascii=False)) // 3
     except (TypeError, ValueError):
         return 0
+
+
+def _short_text(text: object, limit: int) -> str:
+    flat = " ".join(str(text or "").split())
+    return flat if len(flat) <= limit else flat[:limit] + "…"
+
+
+def describe_action(name: str, args: dict, failed: bool = False) -> str:
+    """One human-readable activity sentence for the live run log
+    (user request 2026-11-30): what the agent actually did, in the
+    form 「○○を○○した」, instead of a raw tool-call name. The
+    technical record (args, result briefs) stays in task.md."""
+    path = str(args.get("path") or "")
+    query = _short_text(args.get("query"), 40)
+    if name == "list_files":
+        ok = ("プロジェクトのファイル一覧を見た" if path in ("", ".")
+              else f"{path} のファイル一覧を見た")
+        ng = "ファイル一覧の取得に失敗した"
+    elif name == "read_file":
+        offset = args.get("offset")
+        where = f"{path}（{offset} 行目から）" if offset else path
+        ok, ng = f"{where} を読んだ", f"{path} を読めなかった"
+    elif name == "search_code":
+        ok, ng = f"コードから「{query}」を検索した", f"「{query}」の検索に失敗した"
+    elif name == "write_file":
+        ok, ng = f"{path} を新規作成した", f"{path} を作れなかった"
+    elif name == "edit_file":
+        ok, ng = f"{path} を編集した", f"{path} を編集できなかった"
+    elif name == "run_command":
+        cmd = _short_text(args.get("command"), 50)
+        ok, ng = f"コマンド「{cmd}」を実行した", f"コマンド「{cmd}」の実行に失敗した"
+    elif name == "web_search":
+        ok, ng = f"Web で「{query}」を検索した", f"「{query}」の Web 検索に失敗した"
+    elif name == "web_fetch":
+        url = _short_text(args.get("url"), 60)
+        ok, ng = f"{url} を取得した", f"{url} の取得に失敗した"
+    elif name == "delegate_task":
+        prof = str(args.get("profile") or "サブエージェント")
+        task = _short_text(args.get("task"), 30)
+        ok, ng = f"{prof} に「{task}」を任せた", f"{prof} への委任に失敗した"
+    else:
+        ok, ng = f"{name} を実行した", f"{name} の実行に失敗した"
+    return ng if failed else ok
 
 
 def _brief(args: dict) -> str:
