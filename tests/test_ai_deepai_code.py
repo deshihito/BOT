@@ -252,6 +252,8 @@ class DeepAICodeAsyncTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer, "回答です")
         self.assertEqual(captured["path"], "/deepai_code/chat/completions")
         self.assertEqual(captured["json"]["model"], "glm-5.3-flash")
+        # stream 未指定だと上流が SSE で返し本文が取れないため False 固定。
+        self.assertIs(captured["json"]["stream"], False)
         self.assertEqual(captured["json"]["messages"][0]["role"], "system")
         self.assertEqual(captured["json"]["messages"][1]["content"], "質問")
 
