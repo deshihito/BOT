@@ -530,7 +530,7 @@ async function viewRun(id){
 }
 
 /* ---------- settings (modal sheet) ---------- */
-const ALL_TOOLS=["list_files","read_file","write_file","edit_file","search_code","run_command","web_search","web_fetch"];
+const ALL_TOOLS=["list_files","read_file","write_file","edit_file","search_code","run_command","web_search","web_fetch","push_changes","create_pull_request"];
 let MODELS=[];
 function modelOptions(cur){
   const ids=[...MODELS]; if(cur&&!ids.includes(cur)) ids.unshift(cur);

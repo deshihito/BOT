@@ -267,7 +267,75 @@ class WebApp:
                 pass  # dispatcher must never die; job states remain consistent
             time.sleep(1)
 
-    # -- shipping gate ---------------------------------------------------------------
+    # -- git publishing ---------------------------------------------------------------
+    # Two callers share these helpers: the manual shipping gate (the user's
+    # button) and the agent's own push_changes / create_pull_request tools
+    # (the agent holds PR authority — user decision 2026-11-30). Either way
+    # the user's GitHub token stays on this server; the guardrails below
+    # (secret scan, .github/workflows refusal — the OAuth token has no
+    # workflow scope) apply to both paths.
+    def _unit_changes(self, d: Path) -> list[str]:
+        _, status_out = _git(d, "status", "--porcelain")
+        return [ln[3:].strip() for ln in status_out.splitlines()
+                if ln.strip() and ".ago-harness" not in ln]
+
+    def _guard_push(self, d: Path, changed: list[str]) -> None:
+        for path in changed:
+            if path.startswith(".github/workflows/"):
+                raise ValueError(f"refused: {path} is under .github/workflows/ (gate rule)")
+        _, default = _git(d, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+        base = default.strip().removeprefix("origin/")
+        diffs = [_git(d, "diff", "HEAD")[1]]
+        if base:
+            diffs.append(_git(d, "diff", f"origin/{base}...HEAD")[1])
+        for diff in diffs:
+            for ln in diff.splitlines():
+                if ln.startswith("+") and not ln.startswith("+++"):
+                    for pat in SECRET_PATTERNS:
+                        if pat.search(ln):
+                            raise ValueError(
+                                "refused: the diff looks like it contains a secret (gate rule)")
+
+    def _push_unit(self, token: str, unit: dict, branch: str,
+                   commit_message: str) -> bool:
+        """Commit pending changes (if any) and push HEAD to the job branch.
+        Returns True when the unit had pending changes to commit."""
+        d, full = unit["dir"], unit["full"]
+        changed = self._unit_changes(d)
+        self._guard_push(d, changed)
+        if changed:
+            _git(d, "add", "-A", "--", ".", ":(exclude).ago-harness")
+            code, out = _git(d, "-c", "user.email=harness@agobot.app",
+                             "-c", "user.name=AGO CODE HARNESS",
+                             "commit", "-q", "-m", commit_message)
+            if code != 0:
+                raise ValueError(f"commit failed in {full}: {out[:300]}")
+        authed = f"https://x-access-token:{token}@github.com/{full}.git"
+        code, out = _git(d, "push", authed, f"HEAD:refs/heads/{branch}")
+        if code != 0:
+            raise ValueError(f"push failed for {full} (see server log)")
+        return bool(changed)
+
+    def _create_pr(self, token: str, conn: dict, unit: dict, branch: str,
+                   title: str, body: str) -> str:
+        full = unit["full"]
+        _, repo_info = _http_json(f"https://api.github.com/repos/{full}", token=conn["token"])
+        base = repo_info.get("default_branch", "main")
+        code, pr = _http_json(f"https://api.github.com/repos/{full}/pulls", method="POST",
+                              token=conn["token"],
+                              data={"title": title[:70], "head": branch, "base": base,
+                                    "body": body[:3000] + "\n\n— AGO CODE HARNESS"})
+        if code == 422:  # PR may already exist for this branch
+            _, prs = _http_json(
+                f"https://api.github.com/repos/{full}/pulls?head={urllib.parse.quote(conn['github_login'] + ':' + branch)}",
+                token=conn["token"])
+            if isinstance(prs, list) and prs:
+                pr = prs[0]
+                code = 200
+        if code not in (200, 201) or not pr.get("html_url"):
+            raise ValueError(f"PR creation failed for {full}: HTTP {code}")
+        return pr["html_url"]
+
     def ship(self, user: dict, job: dict) -> dict:
         project = self.store.project(job["project_id"])
         if not project or project["user_id"] != user["id"]:
@@ -277,63 +345,72 @@ class WebApp:
         conn = self.store.github(user["id"])
         if not conn:
             raise ValueError("GitHub is not connected")
-        token = conn["access_token"]
+        token = conn["token"]
         branch = job["branch"] or f"harness/{job['id']}"
         units = [u for u in self.repo_units(project) if u["full"]]
         if not units:
             raise ValueError("no GitHub repository in this project")
         pr_urls: list[str] = []
         for unit in units:
-            d, full = unit["dir"], unit["full"]
-            code, status_out = _git(d, "status", "--porcelain")
-            changed = []
-            for ln in status_out.splitlines():
-                if not ln.strip() or ".ago-harness" in ln:
-                    continue
-                changed.append(ln[3:].strip())
-            if not changed:
+            if not self._unit_changes(unit["dir"]):
                 continue
-            for path in changed:
-                if path.startswith(".github/workflows/"):
-                    raise ValueError(f"refused: {path} is under .github/workflows/ (gate rule)")
-            _, diff = _git(d, "diff", "HEAD")
-            for ln in diff.splitlines():
-                if ln.startswith("+") and not ln.startswith("+++"):
-                    for pat in SECRET_PATTERNS:
-                        if pat.search(ln):
-                            raise ValueError("refused: the diff looks like it contains a secret (gate rule)")
-            _git(d, "add", "-A", "--", ".", ":(exclude).ago-harness")
-            code, out = _git(d, "-c", "user.email=harness@agobot.app",
-                             "-c", "user.name=AGO CODE HARNESS",
-                             "commit", "-q", "-m", f"AGO CODE HARNESS: {job['task'][:60]}")
-            if code != 0:
-                raise ValueError(f"commit failed in {full}: {out[:300]}")
-            authed = f"https://x-access-token:{token}@github.com/{full}.git"
-            code, out = _git(d, "push", authed, f"HEAD:refs/heads/{branch}")
-            if code != 0:
-                raise ValueError(f"push failed for {full} (see server log)")
-            _, repo_info = _http_json(f"https://api.github.com/repos/{full}", token=token)
-            base = repo_info.get("default_branch", "main")
-            code, pr = _http_json(f"https://api.github.com/repos/{full}/pulls", method="POST",
-                                  token=token,
-                                  data={"title": job["task"][:70], "head": branch, "base": base,
-                                        "body": (job.get("final_text") or "")[:3000] +
-                                                "\n\n— AGO CODE HARNESS"})
-            if code == 422:  # PR may already exist for this branch
-                _, prs = _http_json(
-                    f"https://api.github.com/repos/{full}/pulls?head={urllib.parse.quote(conn['github_login'] + ':' + branch)}",
-                    token=token)
-                if isinstance(prs, list) and prs:
-                    pr = prs[0]
-                    code = 200
-            if code not in (200, 201) or not pr.get("html_url"):
-                raise ValueError(f"PR creation failed for {full}: HTTP {code}")
-            pr_urls.append(pr["html_url"])
+            self._push_unit(token, unit, branch,
+                            f"AGO CODE HARNESS: {job['task'][:60]}")
+            pr_urls.append(self._create_pr(token, conn, unit, branch,
+                                           job["task"],
+                                           job.get("final_text") or ""))
         if not pr_urls:
             raise ValueError("no changes to ship")
         self.store.update_job(job["id"], pr_url=pr_urls[0],
                               pr_urls=json.dumps(pr_urls))
         return {"pr_url": pr_urls[0], "pr_urls": pr_urls}
+
+    def agent_git(self, run_token: str | None, payload: dict,
+                  make_pr: bool) -> tuple[int, dict]:
+        """Backs the agent's push_changes / create_pull_request tools.
+        Authenticated by the per-run gateway token; acts on that job's
+        project with the project owner's GitHub connection."""
+        job_id = self.gateway.job_id_for(run_token)
+        if not job_id:
+            return 401, {"error": "invalid run token"}
+        job = self.store.job(job_id)
+        project = self.store.project(job["project_id"]) if job else None
+        if not project:
+            return 404, {"error": "job or project not found"}
+        if project["source"] != "github":
+            return 400, {"error": "only GitHub projects can publish"}
+        conn = self.store.github(project["user_id"])
+        if not conn:
+            return 400, {"error": "GitHub is not connected"}
+        token = conn["token"]
+        branch = job["branch"] or f"harness/{job['id']}"
+        units = [u for u in self.repo_units(project) if u["full"]]
+        want = payload.get("repo")
+        if want:
+            units = [u for u in units if u["dir"].name == want]
+            if not units:
+                return 400, {"error": f"repository not in this project: {want}"}
+        try:
+            pushed: list[str] = []
+            pr_urls: list[str] = []
+            for unit in units:
+                had = self._push_unit(token, unit, branch,
+                                      str(payload.get("message")
+                                          or f"AGO CODE HARNESS: {job['task'][:60]}"))
+                if had:
+                    pushed.append(unit["full"])
+                if make_pr:
+                    pr_urls.append(self._create_pr(
+                        token, conn, unit, branch,
+                        str(payload.get("title") or job["task"]),
+                        str(payload.get("body") or job.get("final_text") or "")))
+            if make_pr and pr_urls:
+                self.store.update_job(job["id"], pr_url=pr_urls[0],
+                                      pr_urls=json.dumps(pr_urls))
+            return 200, {"ok": True, "branch": branch, "pushed": pushed,
+                         "pr_urls": pr_urls}
+        except ValueError as exc:
+            return 400, {"error": str(exc)}
 
 
 def make_handler(app: WebApp):
@@ -591,6 +668,14 @@ def make_handler(app: WebApp):
                 self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
 
         def _post(self, path):
+            if path == "/internal/git/push":
+                bearer = self.headers.get("Authorization", "")[7:]
+                code, body = app.agent_git(bearer, self._body(), False)
+                return self._json(code, body)
+            if path == "/internal/git/pull-request":
+                bearer = self.headers.get("Authorization", "")[7:]
+                code, body = app.agent_git(bearer, self._body(), True)
+                return self._json(code, body)
             if path == "/internal/model/chat":
                 token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
                 code, body = app.gateway.handle_chat(token, self._body())
