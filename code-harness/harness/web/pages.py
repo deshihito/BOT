@@ -76,6 +76,13 @@ button.small,.btn.small{padding:5px 12px;font-size:12px}
 pre{background:#e9e7e1;border-radius:14px;padding:12px;
 max-height:420px;overflow:auto;font-size:12px;white-space:pre-wrap;line-height:1.55}
 .card pre{background:var(--soft)}
+.disc{border-top:1px solid var(--line)}
+.disc-head{display:flex;gap:7px;align-items:center;background:none;border:0;padding:8px 2px 2px;
+font-size:13px;font-weight:600;color:var(--mut);cursor:pointer}
+.disc-head:hover{color:var(--tx);opacity:1}
+.disc-head .chev{display:inline-block;transition:transform .18s}
+.disc-head.open .chev{transform:rotate(90deg)}
+.disc-body{padding-bottom:6px}
 .item{border:1px solid var(--line);border-radius:16px;padding:12px 15px;margin-bottom:8px;background:#fff}
 .item:hover{border-color:#d8d4cb}
 .item a{color:var(--tx);text-decoration:none;font-weight:600}
@@ -230,6 +237,7 @@ function prLinks(r){try{const u=JSON.parse(r.pr_urls||"[]");if(u.length) return 
   return r.pr_url?[r.pr_url]:[]}
 let ME=null, CFG=null, PROJECTS=[], REPOS=[], pollTimer=null, curProject=null, focusRun=null;
 let LASTP=null, LASTM="accept-edits";
+const OPEN_DISC=new Set();
 
 async function boot(){
   ME=await api("/api/me");
@@ -360,6 +368,14 @@ async function viewDashboard(){
 }
 
 /* ---------- project (chat) ---------- */
+function discHtml(r, kind, label){
+  const key=r.id+":"+kind, open=OPEN_DISC.has(key);
+  return `<div class="disc">
+    <button class="disc-head${open?" open":""}" data-disc="${key}" type="button">
+    <span class="chev">›</span>${label}</button>
+    <div class="disc-body${open?"":" hidden"}" data-discbody="${key}"></div>
+  </div>`;
+}
 function exchangeHtml(r, project){
   const links=prLinks(r);
   const canShip=project.source==="github"&&r.status==="done"&&!links.length;
@@ -372,19 +388,18 @@ function exchangeHtml(r, project){
     ${r.branch?`<span>branch: ${escapeHtml(r.branch)}</span>`:""}
     ${links.map((u,i)=>`<a href="${u}" target="_blank" rel="noopener">PR${links.length>1?" "+(i+1):""} を開く</a>`).join("")}
     <span class="grow"></span>
-    <span class="menu-wrap">
+    ${(canShip||links.length)?`<span class="menu-wrap">
       <button class="round-btn small" data-runmenu="${r.id}" aria-label="実行メニュー">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
       <span class="menu hidden" data-menu="${r.id}">
-        <button data-detail="log" data-run="${r.id}">ログを見る</button>
-        <button data-detail="diff" data-run="${r.id}">diff を見る</button>
         ${canShip?`<button data-ship="${r.id}">この内容で PR を作る</button>`:""}
         ${links.map((u,i)=>`<a href="${u}" target="_blank" rel="noopener">PR${links.length>1?" "+(i+1):""} を開く</a>`).join("")}
       </span>
-    </span></div>
+    </span>`:""}</div>
     ${r.final_text?`<div class="body">${escapeHtml(r.final_text)}</div>`:""}
     ${r.error?`<div class="err">${escapeHtml(r.error)}</div>`:""}
-    <div class="hidden" data-detailbox="${r.id}"></div>
+    ${discHtml(r,"log","ログ")}
+    ${discHtml(r,"diff","diff")}
     <div class="mut hidden" data-shipmsg="${r.id}"></div>
   </div>
   ${active?'<div class="typing"><i></i><i></i><i></i></div>':""}
@@ -438,7 +453,7 @@ async function viewProject(id, keepDraft){
     document.querySelectorAll(".menu").forEach(x=>x.classList.add("hidden"));
     if(was) m.classList.remove("hidden");
   });
-  document.querySelectorAll("[data-detail]").forEach(b=>b.onclick=()=>toggleDetail(b));
+  document.querySelectorAll("[data-disc]").forEach(b=>b.onclick=()=>toggleDisc(b));
   document.querySelectorAll("[data-ship]").forEach(b=>b.onclick=()=>shipRun(b.dataset.ship));
   document.querySelectorAll("[data-sug]").forEach(b=>b.onclick=()=>{const t=$("#task");t.value=b.dataset.sug;t.focus()});
   const PROFILES=[{name:"main",model:CFG.main.model,role:CFG.main.role},
@@ -465,6 +480,7 @@ async function viewProject(id, keepDraft){
   $("#task").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)) sendRun()});
   if(focusRun){const el=document.getElementById("exch-"+focusRun); if(el) el.scrollIntoView({block:"center"}); focusRun=null}
   else if(nearBottom||!keepDraft) window.scrollTo(0,document.body.scrollHeight);
+  OPEN_DISC.forEach(key=>fillDisc(key));
   if(runs.some(r=>r.status==="queued"||r.status==="running"))
     pollTimer=setTimeout(()=>viewProject(id,true),2500);
   async function sendRun(){
@@ -476,16 +492,26 @@ async function viewProject(id, keepDraft){
     }catch(e){$("#run-msg").textContent="エラー: "+e.message}
   }
 }
-async function toggleDetail(btn){
-  const id=btn.dataset.run, kind=btn.dataset.detail;
-  document.querySelectorAll(".menu").forEach(m=>m.classList.add("hidden"));
-  const box=document.querySelector(`[data-detailbox="${id}"]`);
-  if(!box.classList.contains("hidden")&&box.dataset.kind===kind){box.classList.add("hidden");return}
-  box.dataset.kind=kind; box.innerHTML='<p class="mut">読み込み中…</p>'; box.classList.remove("hidden");
+async function fillDisc(key){
+  const body=document.querySelector(`[data-discbody="${key}"]`);
+  if(!body) return;
+  const cut=key.lastIndexOf(":"), id=key.slice(0,cut), kind=key.slice(cut+1);
+  const pre=body.querySelector("pre"), top=pre?pre.scrollTop:0;
+  if(!body.innerHTML) body.innerHTML='<p class="mut">読み込み中…</p>';
   try{const j=await api("/api/runs/"+id);
     const text=kind==="log"?(j.log||"(ログなし)"):(j.diff||"(diff なし)");
-    box.innerHTML=`<pre>${escapeHtml(text)}</pre>`;
-  }catch(e){box.innerHTML=`<p class="err">${escapeHtml(e.message)}</p>`}
+    body.innerHTML=`<pre>${escapeHtml(text)}</pre>`;
+    const np=body.querySelector("pre"); if(np) np.scrollTop=top;
+  }catch(e){body.innerHTML=`<p class="err">${escapeHtml(e.message)}</p>`}
+}
+function toggleDisc(btn){
+  const key=btn.dataset.disc;
+  const body=document.querySelector(`[data-discbody="${key}"]`);
+  if(OPEN_DISC.has(key)){OPEN_DISC.delete(key); btn.classList.remove("open");
+    if(body) body.classList.add("hidden"); return}
+  OPEN_DISC.add(key); btn.classList.add("open");
+  if(body) body.classList.remove("hidden");
+  fillDisc(key);
 }
 async function shipRun(id){
   const msg=document.querySelector(`[data-shipmsg="${id}"]`);
