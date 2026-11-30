@@ -980,14 +980,17 @@ class LoggerLevelTest(unittest.TestCase):
 
 class ModelSelectionTest(unittest.TestCase):
     def test_default_model_is_logfare_gemma(self):
-        self.assertEqual(luna.DEFAULT_PROVIDER, "logfare")
         self.assertEqual(luna.DEFAULT_MODEL, "gemma-4-26b")
         self.assertEqual(luna.REASONING_EFFORT, "none")
 
-    def test_provider_name_defaults_to_logfare_and_env_selects_kiosapi(self):
+    def test_default_provider_is_deepai_ember(self):
+        self.assertEqual(luna.DEFAULT_PROVIDER, "deepai")
+        self.assertEqual(luna.DEEPAI_DEFAULT_MODEL, "muse-ember")
+
+    def test_provider_name_defaults_to_deepai_and_env_selects_kiosapi(self):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("LUNA_AI_PROVIDER", None)
-            self.assertEqual(luna.provider_name(), "logfare")
+            self.assertEqual(luna.provider_name(), "deepai")
         with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "kiosapi"}):
             self.assertEqual(luna.provider_name(), "kiosapi")
         with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "KIOSAPI"}):
@@ -1367,3 +1370,122 @@ class SarashinaTest(unittest.IsolatedAsyncioTestCase):
         # 保存も統合済み化もしないので、ターンは次回の統合対象として残る。
         save.assert_not_called()
         prune.assert_not_called()
+
+
+class DeepaiTest(unittest.IsolatedAsyncioTestCase):
+    def _env(self, **extra):
+        env = {"LUNA_AI_PROVIDER": "deepai"}
+        env.update(extra)
+        return patch.dict(os.environ, env, clear=False)
+
+    def _pop_model_env(self):
+        os.environ.pop("LUNA_AI_MODEL", None)
+        os.environ.pop("LUNA_AI_INTEGRATION_MODEL", None)
+
+    def test_provider_name_selects_deepai_and_aliases(self):
+        for raw in ("deepai", "DEEPAI", "deepaicode", "deepai_code"):
+            with patch.dict(os.environ, {"LUNA_AI_PROVIDER": raw}):
+                self.assertEqual(luna.provider_name(), "deepai")
+        with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "unknown-x"}):
+            self.assertEqual(luna.provider_name(), "deepai")
+        with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "logfare"}):
+            self.assertEqual(luna.provider_name(), "logfare")
+
+    def test_default_models_on_deepai(self):
+        with self._env():
+            self._pop_model_env()
+            # 主役はペルソナの演じ切りで選んだ muse-ember。記憶統合も
+            # 返信モデルをそのまま使う (KiosAPI 経路と同じ流儀)。
+            self.assertEqual(luna.model_name(), "muse-ember")
+            self.assertEqual(luna.integration_model_name(), "muse-ember")
+
+    def test_model_env_override_wins_on_deepai(self):
+        with self._env(LUNA_AI_MODEL="gpt-6-luna"):
+            self.assertEqual(luna.model_name(), "gpt-6-luna")
+
+    async def test_deepai_stream_widens_token_floor_and_timeout(self):
+        seen = {}
+
+        async def fake_chat(model, messages, *, max_tokens, timeout_seconds=None):
+            seen.update(model=model, max_tokens=max_tokens,
+                        timeout_seconds=timeout_seconds)
+            return "返事だよ"
+
+        with self._env():
+            self._pop_model_env()
+            with patch.object(luna.ai_deepai_code, "chat", fake_chat):
+                got = [delta async for delta in luna._deepai_chat_stream(
+                    [{"role": "user", "content": "hi"}], max_tokens=800)]
+        self.assertEqual(got, ["返事だよ"])
+        self.assertEqual(seen["model"], "muse-ember")
+        # 返信予算 800 のままだと推論が本文を食い潰すため下限まで広げる。
+        self.assertEqual(seen["max_tokens"], luna.DEEPAI_MIN_COMPLETION_TOKENS)
+        self.assertEqual(seen["timeout_seconds"], luna.DEEPAI_TIMEOUT_SECONDS)
+
+    async def test_deepai_stream_keeps_larger_budget(self):
+        seen = {}
+
+        async def fake_chat(model, messages, *, max_tokens, timeout_seconds=None):
+            seen["max_tokens"] = max_tokens
+            return "統合結果"
+
+        with self._env():
+            with patch.object(luna.ai_deepai_code, "chat", fake_chat):
+                got = [delta async for delta in luna._deepai_chat_stream(
+                    [{"role": "user", "content": "hi"}], max_tokens=9000,
+                    model="muse-ember")]
+        self.assertEqual(got, ["統合結果"])
+        self.assertEqual(seen["max_tokens"], 9000)
+
+    async def test_chat_text_routes_to_deepai_when_selected(self):
+        seen = {}
+
+        async def fake_stream(messages, *, max_tokens, model=None):
+            seen["model"] = model
+            yield "拡散生成かな"
+
+        with self._env(), \
+                patch.object(luna, "_deepai_chat_stream", fake_stream):
+            text, _ttft, _total = await luna._chat_text(
+                [{"role": "user", "content": "hi"}], max_tokens=800)
+        self.assertEqual(text, "拡散生成かな")
+        self.assertIsNone(seen["model"])
+
+    async def test_images_supported_follows_deepai_catalog(self):
+        async def fake_fetch():
+            return [{"id": "muse-ember"}]
+
+        with self._env():
+            self._pop_model_env()
+            with patch.object(luna.ai_deepai_code, "fetch_models", fake_fetch), \
+                    patch.object(luna.ai_deepai_code, "supports_images",
+                                 return_value=True):
+                self.assertTrue(await luna._images_supported())
+            with patch.object(luna.ai_deepai_code, "fetch_models", fake_fetch), \
+                    patch.object(luna.ai_deepai_code, "supports_images",
+                                 return_value=False):
+                self.assertFalse(await luna._images_supported())
+
+    async def test_images_unsupported_when_catalog_fetch_fails(self):
+        async def failing_fetch():
+            raise luna.ai_deepai_code.DeepAICodeError("catalog unavailable")
+
+        with self._env():
+            with patch.object(luna.ai_deepai_code, "fetch_models", failing_fetch):
+                self.assertFalse(await luna._images_supported())
+
+    async def test_reply_deepai_error_fails_soft_and_removes_placeholder(self):
+        channel = FakeLoadingChannel()
+        runtime = luna._Runtime(guild_id=555, channel=channel)
+        batch = [types.SimpleNamespace(content="こんにちは", attachments=[])]
+
+        async def failing_chat(messages, *, max_tokens, model=None):
+            raise luna.ai_deepai_code.DeepAICodeError("upstream down")
+
+        with patch.object(luna, "_client", return_value=None), \
+                patch.object(luna, "_chat_text", failing_chat), \
+                patch.object(luna, "_send_reply", new=AsyncMock()) as send_reply:
+            await luna._generate_and_send(runtime, batch)
+        send_reply.assert_not_awaited()
+        self.assertEqual(channel.sent_texts, [luna.LOADING_TEXT])
+        self.assertTrue(channel.messages[0].deleted)
