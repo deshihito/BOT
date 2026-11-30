@@ -34,6 +34,9 @@ Rules:
   (accept-edits / auto mode), publish them yourself — push_changes, then
   create_pull_request — and put the PR URL in your final summary. Skip this in
   plan mode, for pure question/review tasks, or when the task says not to publish.
+  Publishing works ONLY through those two tools: run_command has no GitHub
+  credentials by design, so git push / gh there will always fail — never treat
+  that failure as "publishing is impossible".
 - When the task is fully done and verified, reply with a final summary WITHOUT calling any tool.
 - If you are stuck on the same error repeatedly, say so in the final summary instead of looping.
 """

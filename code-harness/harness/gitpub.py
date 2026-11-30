@@ -44,8 +44,13 @@ def _is_repo(d: Path) -> bool:
 
 def _resolve_repo(root: Path, repo: str | None) -> Path | str:
     """Pick the repo directory to publish: the explicit repo subdir, the
-    root itself, or the single repo inside a multi-repo container."""
+    root itself, or the single repo inside a multi-repo container.
+    In a single-repo project the repo argument can only mean that one
+    repository (models pass the GitHub repo name, not the directory),
+    so it is accepted as a label there."""
     if repo:
+        if _is_repo(root):
+            return root
         d = (root / repo).resolve()
         if root != d and root not in d.parents:
             return "ERROR: repo escapes the project root"
