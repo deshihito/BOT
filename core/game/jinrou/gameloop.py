@@ -13,6 +13,7 @@ from discord.ext import commands
 from core.game.hub import autoplay
 from core.game.hub import game_restore
 from core.game.jinrou import jinrou_review, jinrou_snapshot
+from core.game.jinrou import ai_fill as jinrou_ai
 from core.game.hub import party_ranking
 import math
 import config
@@ -145,13 +146,24 @@ class GameLoopMixin:
         if any(game.roles.get(p.id) == "パン屋" for p in game.alive_players):
             await game.game_channel.send(PANYA + 'パン屋がパンを焼きました')
 
-        for _ in range(seconds):
+        # AI補完戦: 議論を前半/後半に分け、各半分で AI が1回ずつ発言する。
+        # 生成（10〜30秒）は議論の裏で並列に走らせ、終わり次第ずらして投稿する。
+        ai_round_at = {}
+        if jinrou_ai.has_ai_seats(game) and seconds >= 60:
+            ai_round_at = {seconds // 2: 1, (seconds * 3) // 4: 2}
+
+        for elapsed in range(seconds):
             if game.chairman_skip_event.is_set():
                 break
             await asyncio.sleep(1)
             if not game.is_running:
                 game.in_discussion = False
                 return
+            round_no = ai_round_at.get(elapsed + 1)
+            if round_no is not None:
+                task = asyncio.create_task(jinrou_ai.ai_discussion_round(game, round_no))
+                game._ai_tasks.add(task)
+                task.add_done_callback(game._ai_tasks.discard)
 
         game.in_discussion = False
         await game.game_channel.send(f"ーー {title}終了 ーー")
@@ -171,6 +183,13 @@ class GameLoopMixin:
         view = NightActionView(game)
         view.add_help_button(jinrou_guide.PhaseHelpButton("night", _guide_role_lookup(game)))
         msg = await game_panels.replace(game.game_channel, "party", view=view)
+
+        # AI補完戦: AI席の夜行動は人間の入力待ちと並行して生成しておく
+        ai_night_task = None
+        if jinrou_ai.has_ai_seats(game):
+            ai_night_task = asyncio.create_task(jinrou_ai.ai_night_actions(game))
+            game._ai_tasks.add(ai_night_task)
+            ai_night_task.add_done_callback(game._ai_tasks.discard)
 
         req_roles_single = ["占い師", "騎士", "罠師", "あごむに破道砲", "マサイ族", "陽キャ"]
         if game.day_count == 1: req_roles_single.append("ワンころ")
@@ -198,6 +217,16 @@ class GameLoopMixin:
 
         if game.is_running:
             await self._autoplay_night(game)
+        if ai_night_task is not None:
+            # AI の生成が残っていれば少しだけ待ち、間に合わなければ定型処理で埋める
+            try:
+                await asyncio.wait_for(asyncio.shield(ai_night_task), timeout=20)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                ai_night_task.cancel()
+                jinrou_ai.apply_night_fallbacks(game)
+            except Exception:
+                logger.debug("人狼AI: 夜行動の生成でエラー", exc_info=True)
+                jinrou_ai.apply_night_fallbacks(game)
         game.in_night_phase = False
         game.silenced_players.clear()
         await self.process_night_results(game)
@@ -366,24 +395,22 @@ class GameLoopMixin:
         if final_dead:
             for d_id in list(final_dead):
                 if d_id not in {p.id for p in game.alive_players}: continue
-                m = game.game_channel.guild.get_member(d_id)
-                if m:
-                    await send_log(f"夜の結果: {m.display_name} さんが犠牲になりました。")
+                # 名前は参加者リストから引く（AI席など guild にいないプレイヤーでも
+                # 犠牲の確定と生存者リストからの除去が止まらないようにするため）
+                await send_log(f"夜の結果: {jinrou_review.name_of(game, d_id)} さんが犠牲になりました。")
 
-                    # 裏役職の判明トリガーチェック（死亡時）
-                    await _check_and_reveal_ura_yakushoku(game, d_id, "death")
+                # 裏役職の判明トリガーチェック（死亡時）
+                await _check_and_reveal_ura_yakushoku(game, d_id, "death")
 
-                    if game.roles.get(d_id) == "タフむに":
-                        killers = [pid for pid, tid in game.night_actions.items() if tid == d_id and pid not in final_dead and pid in {p.id for p in game.alive_players}]
-                        if killers:
-                            k_id = random.choice(killers)
-                            k_m = game.game_channel.guild.get_member(k_id)
-                            if k_m:
-                                await send_log(f"タフむにの反撃。 {k_m.display_name} を道連れにしました。")
-                                game.alive_players = [p for p in game.alive_players if p.id != k_id]
+                if game.roles.get(d_id) == "タフむに":
+                    killers = [pid for pid, tid in game.night_actions.items() if tid == d_id and pid not in final_dead and pid in {p.id for p in game.alive_players}]
+                    if killers:
+                        k_id = random.choice(killers)
+                        await send_log(f"タフむにの反撃。 {jinrou_review.name_of(game, k_id)} を道連れにしました。")
+                        game.alive_players = [p for p in game.alive_players if p.id != k_id]
 
-                    game.alive_players = [p for p in game.alive_players if p.id != d_id]
-                    await self._check_mokumoku_reveal(game, d_id)
+                game.alive_players = [p for p in game.alive_players if p.id != d_id]
+                await self._check_mokumoku_reveal(game, d_id)
         else:
             await send_log(KISHI + '夜の結果: 昨晩の犠牲者はいないようです。')
 
@@ -528,6 +555,8 @@ async def _restore_jinrou_session(cog, channel_id, entry) -> bool:
     guild = getattr(channel, "guild", None)
 
     def resolve(ref):
+        if ref.get("ai"):
+            return jinrou_ai.VirtualPlayer(ref.get("id"), ref.get("name") or "AI")
         return game_restore.resolve_member(guild, ref.get("id"), ref.get("name"))
 
     if not jinrou_snapshot.apply_state(game, state, resolve):

@@ -253,8 +253,11 @@ class RecruitView(GamePanelView):
         self.start.callback = self._on_start
         self.cancel = discord.ui.Button(label="募集をやめる（主催者）", style=discord.ButtonStyle.danger)
         self.cancel.callback = self._on_cancel
+        self.ai_toggle = discord.ui.Button(label="AI補完: OFF", style=discord.ButtonStyle.secondary)
+        self.ai_toggle.callback = self._on_toggle_ai
         self.add_row(self.join, self.leave)
         self.add_row(self.start, self.cancel)
+        self.add_row(self.ai_toggle)
         self._sync_body()
 
     def _sync_body(self) -> None:
@@ -264,11 +267,31 @@ class RecruitView(GamePanelView):
             lines.append(self.note)
         req = f" 【必須: {'、'.join(game.required_roles)}】" if game.required_roles else ""
         lines.append(f"モード:【{game.game_mode}】{req}")
-        lines.append(f"参加者（{len(game.players)}人／{MIN_PLAYERS}〜{MAX_PLAYERS}人）:")
+        if getattr(game, "ai_fill", False):
+            from core.game.jinrou import ai_fill as jinrou_ai
+            lines.append(
+                f"AI補完: **ON**（{jinrou_ai.TARGET_PLAYERS}人になるようAIが入ります。"
+                f"人間{jinrou_ai.MIN_HUMANS}人から開始できます）")
+            lines.append(f"参加者（{len(game.players)}人／{jinrou_ai.TARGET_PLAYERS}人まで）:")
+        else:
+            lines.append(f"参加者（{len(game.players)}人／{MIN_PLAYERS}〜{MAX_PLAYERS}人）:")
         for p in game.players:
             mark = "（主催者）" if p.id == game.host_id else ""
             lines.append(f"- <@{p.id}>{mark}")
         self.set_content(body="\n".join(lines))
+        self.ai_toggle.label = f"AI補完: {'ON' if getattr(game, 'ai_fill', False) else 'OFF'}"
+
+    async def _on_toggle_ai(self, interaction: discord.Interaction):
+        game = self.game
+        if interaction.user.id != game.host_id:
+            return await _ephemeral_text(interaction, LOBBY_MSG_NOT_HOST)
+        if self._closed or game.started:
+            return await _ephemeral_text(interaction, "募集は終わりました。")
+        if getattr(game, "is_global", False):
+            return await _ephemeral_text(interaction, "AI補完はローカルの対局だけです。")
+        game.ai_fill = not getattr(game, "ai_fill", False)
+        self._sync_body()
+        await refresh_panel(interaction, self)
 
     def _finish_ui(self, body: str) -> None:
         self.clear_rows()
@@ -280,7 +303,11 @@ class RecruitView(GamePanelView):
             return await _ephemeral_text(interaction, "募集は終わりました。")
         if any(p.id == interaction.user.id for p in game.players):
             return await _ephemeral_text(interaction, LOBBY_MSG_ALREADY_JOINED)
-        if len(game.players) >= MAX_PLAYERS:
+        if getattr(game, "ai_fill", False):
+            from core.game.jinrou import ai_fill as jinrou_ai
+            if len(game.players) >= jinrou_ai.TARGET_PLAYERS:
+                return await _ephemeral_text(interaction, lobby_msg_full(jinrou_ai.TARGET_PLAYERS))
+        elif len(game.players) >= MAX_PLAYERS:
             return await _ephemeral_text(interaction, lobby_msg_full(MAX_PLAYERS))
         game.players.append(interaction.user)
         self._sync_body()
@@ -303,7 +330,14 @@ class RecruitView(GamePanelView):
             return await _ephemeral_text(interaction, LOBBY_MSG_NOT_HOST)
         if self._closed or self.game.started:
             return await _ephemeral_text(interaction, LOBBY_MSG_ALREADY_STARTED)
-        if len(self.game.players) < MIN_PLAYERS:
+        if getattr(self.game, "ai_fill", False):
+            from core.game.jinrou import ai_fill as jinrou_ai
+            if len(self.game.players) < jinrou_ai.MIN_HUMANS:
+                return await _ephemeral_text(
+                    interaction, lobby_msg_not_enough(jinrou_ai.MIN_HUMANS, len(self.game.players)))
+            # 不足分を AI席で埋めてから開始する（役職は固定プリセットで配られる）
+            jinrou_ai.fill_seats(self.game)
+        elif len(self.game.players) < MIN_PLAYERS:
             return await _ephemeral_text(
                 interaction, lobby_msg_not_enough(MIN_PLAYERS, len(self.game.players)))
         self._closed = True

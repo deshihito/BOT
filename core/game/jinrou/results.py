@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands
 from core.game.hub import autoplay
 from core.game.jinrou import jinrou_review
+from core.game.jinrou import ai_fill as jinrou_ai
 from core.game.hub import party_ranking
 import math
 import config
@@ -35,6 +36,8 @@ class ResultsMixin:
         if guild is None:
             return
         for uid in dict.fromkeys(user_ids):
+            if jinrou_ai.is_ai(game, uid):
+                continue  # AI席は実在ユーザーではないので戦績に記録しない
             await party_ranking.shared().record_win(guild.id, uid, "jinrou")
 
 
@@ -82,7 +85,7 @@ class ResultsMixin:
         alive_ids = {p.id for p in game.alive_players}
         for p in game.players:
             m = game.game_channel.guild.get_member(p.id)
-            name = m.display_name if m else "不明"
+            name = m.display_name if m else jinrou_review.name_of(game, p.id)
             role = game.roles.get(p.id, "不明")
             status = SUCCESS if p.id in alive_ids else "💀"
             lines.append(f"{status} **{name}**: {role}")
@@ -95,11 +98,21 @@ class ResultsMixin:
             return
         result = reibai_color(role)
         ex_member = game.game_channel.guild.get_member(executed_id)
-        ex_name = ex_member.display_name if ex_member else "不明"
+        ex_name = ex_member.display_name if ex_member else jinrou_review.name_of(game, executed_id)
 
         for p in game.alive_players:
             p_role = game.roles.get(p.id)
             if p_role not in ["霊媒師", "大霊媒師"]:
+                continue
+            if jinrou_ai.is_ai(game, p.id):
+                # AI席の霊媒結果は DM ではなく私的情報へ（次の生成の文脈になる）
+                private = (getattr(game, "ai_private", None) or {}).get(p.id)
+                if private is not None:
+                    entry = {"day": int(getattr(game, "day_count", 0)),
+                             "target": ex_name, "result": result}
+                    if p_role == "大霊媒師":
+                        entry["role"] = role
+                    private.setdefault("reibai", []).append(entry)
                 continue
             member = game.game_channel.guild.get_member(p.id)
             if not member:
@@ -141,6 +154,9 @@ class ResultsMixin:
                     actual_target_id = slave_id
 
         target_m = game.game_channel.guild.get_member(actual_target_id)
+        if not target_m:
+            # AI席など guild にいないプレイヤーは参加者リストから引く
+            target_m = next((p for p in game.players if p.id == actual_target_id), None)
         if not target_m: return
 
         lines.append(f"{target_m.display_name} さんが追放されました。")
@@ -189,6 +205,12 @@ class ResultsMixin:
         view = PublicVoteView(game, opts)
         view.add_help_button(jinrou_guide.PhaseHelpButton("vote", _guide_role_lookup(game)))
         msg = await game_panels.replace(game.game_channel, "party", view=view)
+        # AI補完戦: AI席の投票は人間の投票待ちと並行して生成しておく
+        ai_vote_task = None
+        if jinrou_ai.has_ai_seats(game):
+            ai_vote_task = asyncio.create_task(jinrou_ai.ai_votes(game))
+            game._ai_tasks.add(ai_vote_task)
+            ai_vote_task.add_done_callback(game._ai_tasks.discard)
         for _ in range(40):
             await asyncio.sleep(1)
             if not game.is_running: break
@@ -197,6 +219,15 @@ class ResultsMixin:
             logger.debug("人狼: メッセージの削除に失敗しました", exc_info=True)
         if game.is_running:
             await self._autoplay_votes(game)
+        if ai_vote_task is not None:
+            try:
+                await asyncio.wait_for(asyncio.shield(ai_vote_task), timeout=15)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                ai_vote_task.cancel()
+                jinrou_ai.apply_vote_fallbacks(game)
+            except Exception:
+                logger.debug("人狼AI: 投票の生成でエラー", exc_info=True)
+                jinrou_ai.apply_vote_fallbacks(game)
 
         for p in game.alive_players:
             game.silenced_players.discard(p.id)
@@ -216,7 +247,7 @@ class ResultsMixin:
 
         actual_target_id = int(target_id_str)
         target_m = game.game_channel.guild.get_member(actual_target_id)
-        if not target_m:
+        if not target_m and not any(p.id == actual_target_id for p in game.players):
             return
         await self._execute_player(game, actual_target_id)
 
