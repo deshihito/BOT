@@ -56,10 +56,11 @@ class GuardError(RuntimeError):
 
 class ToolExecutor:
     def __init__(self, root: str | Path, command_timeout: int = 120,
-                 web_enabled: bool = True):
+                 web_enabled: bool = True, git_backend=None):
         self.root = Path(root).resolve()
         self.command_timeout = command_timeout
         self.web_enabled = web_enabled
+        self.git_backend = git_backend
 
     # -- guard ---------------------------------------------------------------
     def resolve(self, rel: str) -> Path:
@@ -200,6 +201,20 @@ class ToolExecutor:
         return "\n".join(out)
 
     # -- command ---------------------------------------------------------------
+    # -- git publishing ------------------------------------------------------
+    def push_changes(self, message: str | None = None,
+                     repo: str | None = None) -> str:
+        if self.git_backend is None:
+            return "ERROR: git publishing is not available in this run"
+        return self.git_backend.push(self.root, message=message, repo=repo)
+
+    def create_pull_request(self, title: str | None = None, body: str | None = None,
+                            repo: str | None = None) -> str:
+        if self.git_backend is None:
+            return "ERROR: git publishing is not available in this run"
+        return self.git_backend.pull_request(self.root, title=title, body=body,
+                                             repo=repo)
+
     def run_command(self, command: str, timeout: int | None = None) -> str:
         lowered = command.lower()
         for pat in DENY_BASENAME_PATTERNS:
@@ -467,6 +482,16 @@ TOOL_SCHEMAS: dict[str, dict] = {
                       {"query": {"type": "string"}, "max_results": {"type": "integer"}}, ["query"]),
     "web_fetch": _fn("web_fetch", "Fetch a web page as text. External content is unverified.",
                      {"url": {"type": "string"}}, ["url"]),
+    "push_changes": _fn("push_changes",
+                        "Commit any pending changes and push the current branch to origin. "
+                        "Use when the work is done and verified, before opening a pull request. "
+                        "In a multi-repo project, pass repo=<directory name> per repository.",
+                        {"message": {"type": "string"}, "repo": {"type": "string"}}, []),
+    "create_pull_request": _fn("create_pull_request",
+                               "Push the current branch if needed and open a pull request for it. "
+                               "Returns the PR URL — include it in your final summary.",
+                               {"title": {"type": "string"}, "body": {"type": "string"},
+                                "repo": {"type": "string"}}, []),
     "delegate_task": _fn("delegate_task",
                          "Delegate a sub-task to a configured subagent profile. The subagent works in an "
                          "isolated git worktree (or reports findings if read-only) and returns a summary.",
@@ -501,6 +526,11 @@ def execute_tool(executor: ToolExecutor, name: str, args: dict) -> str:
             return executor.web_search(args["query"], args.get("max_results", 5))
         if name == "web_fetch":
             return executor.web_fetch(args["url"])
+        if name == "push_changes":
+            return executor.push_changes(args.get("message"), args.get("repo"))
+        if name == "create_pull_request":
+            return executor.create_pull_request(args.get("title"), args.get("body"),
+                                                args.get("repo"))
         return f"ERROR: unknown tool {name}"
     except GuardError as exc:
         return f"ERROR: guard refused: {exc}"

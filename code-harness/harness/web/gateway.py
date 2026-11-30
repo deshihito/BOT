@@ -38,6 +38,12 @@ class ModelGateway:
         with self._lock:
             return token in self._tokens
 
+    def job_id_for(self, token: str | None) -> str | None:
+        if not token:
+            return None
+        with self._lock:
+            return self._tokens.get(token)
+
     # handlers return (http_status, json_body)
     def handle_models(self, token: str | None):
         if not self.valid(token):

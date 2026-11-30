@@ -13,7 +13,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 ALL_TOOLS = ["list_files", "read_file", "write_file", "edit_file", "search_code",
-             "run_command", "web_search", "web_fetch"]
+             "run_command", "web_search", "web_fetch",
+             "push_changes", "create_pull_request"]
 READONLY_TOOLS = ["list_files", "read_file", "search_code", "web_search", "web_fetch"]
 
 
