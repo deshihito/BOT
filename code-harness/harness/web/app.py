@@ -319,16 +319,16 @@ class WebApp:
     def _create_pr(self, token: str, conn: dict, unit: dict, branch: str,
                    title: str, body: str) -> str:
         full = unit["full"]
-        _, repo_info = _http_json(f"https://api.github.com/repos/{full}", token=conn["token"])
+        _, repo_info = _http_json(f"https://api.github.com/repos/{full}", token=token)
         base = repo_info.get("default_branch", "main")
         code, pr = _http_json(f"https://api.github.com/repos/{full}/pulls", method="POST",
-                              token=conn["token"],
+                              token=token,
                               data={"title": title[:70], "head": branch, "base": base,
                                     "body": body[:3000] + "\n\n— AGO CODE HARNESS"})
         if code == 422:  # PR may already exist for this branch
             _, prs = _http_json(
                 f"https://api.github.com/repos/{full}/pulls?head={urllib.parse.quote(conn['github_login'] + ':' + branch)}",
-                token=conn["token"])
+                token=token)
             if isinstance(prs, list) and prs:
                 pr = prs[0]
                 code = 200
@@ -345,7 +345,7 @@ class WebApp:
         conn = self.store.github(user["id"])
         if not conn:
             raise ValueError("GitHub is not connected")
-        token = conn["token"]
+        token = conn["access_token"]
         branch = job["branch"] or f"harness/{job['id']}"
         units = [u for u in self.repo_units(project) if u["full"]]
         if not units:
@@ -382,12 +382,16 @@ class WebApp:
         conn = self.store.github(project["user_id"])
         if not conn:
             return 400, {"error": "GitHub is not connected"}
-        token = conn["token"]
+        token = conn["access_token"]
         branch = job["branch"] or f"harness/{job['id']}"
         units = [u for u in self.repo_units(project) if u["full"]]
         want = payload.get("repo")
         if want:
-            units = [u for u in units if u["dir"].name == want]
+            # models pass the GitHub repo name as often as the directory
+            # name; accept either
+            units = [u for u in units
+                     if u["dir"].name == want
+                     or (u["full"] or "").split("/")[-1] == want]
             if not units:
                 return 400, {"error": f"repository not in this project: {want}"}
         try:
