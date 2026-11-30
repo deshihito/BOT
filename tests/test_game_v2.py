@@ -46,8 +46,8 @@ class Round4RegistrationTest(unittest.TestCase):
     NEW_R5 = ["cipher", "wirecut", "liardice", "mendou", "yotsuba"]
 
     def test_total_47_games(self):
-        # 旧ダンジョン廃止（WORLD BOX へ統合）で 48 → 47
-        self.assertEqual(len(GAME_ORDER), 47)
+        # AI TRPG 追加で 47 → 48
+        self.assertEqual(len(GAME_ORDER), 48)
         for game in self.NEW + self.NEW_R5:
             self.assertIn(game, GAME_ORDER)
             self.assertIn(game, GAME_GUIDES)
@@ -55,18 +55,18 @@ class Round4RegistrationTest(unittest.TestCase):
     def test_party_genre_paginates(self):
         # 導線最適化 U3: ラウンド5で party が25件を超えたためジャンル絞り込み時も
         # ページ分割されていたが、言葉・推理系16件を「word」に分けたため
-        # どちらのジャンルも1ページに収まる（ジャンル未選択の全47件表示だけが
+        # どちらのジャンルも1ページに収まる（ジャンル未選択の全48件表示だけが
         # 引き続き2ページ）。
         from cogs.game import GAME_GENRE_BY_GAME, game_select_pages
         party = [g for g in GAME_ORDER if GAME_GENRE_BY_GAME[g] == "party"]
         word = [g for g in GAME_ORDER if GAME_GENRE_BY_GAME[g] == "word"]
-        self.assertEqual(len(party), 14)
+        self.assertEqual(len(party), 15)
         self.assertEqual(len(word), 16)
         pages = game_select_pages()
-        self.assertEqual(sum(len(p) for p in pages), 47)
+        self.assertEqual(sum(len(p) for p in pages), 48)
         self.assertTrue(all(len(p) <= 25 for p in pages))
         party_pages = game_select_pages("party")
-        self.assertEqual([len(p) for p in party_pages], [14])
+        self.assertEqual([len(p) for p in party_pages], [15])
         word_pages = game_select_pages("word")
         self.assertEqual([len(p) for p in word_pages], [16])
 

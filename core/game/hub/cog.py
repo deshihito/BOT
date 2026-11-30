@@ -88,6 +88,7 @@ GAME_COGS = {
     "mendou": "Mendou",
     "yotsuba": "Yotsuba",
     "nyokki": "Nyokki",
+    "trpg": "TrpgCog",
 }
 
 RANKED_GAMES = {"ngword", "shiritori"}
@@ -106,7 +107,7 @@ GAME_GENRES = {
 # 旧ダンジョンは廃止し WORLD BOX へ統合した（2026-11-15）。ワールド系の遊びは
 # ハブの WORLD BOX リンクボタンが唯一の導線。
 GAME_GENRE_BY_GAME = {
-    **{game: "party" for game in ("uno", "doubt", "babanuki", "janken", "bingo", "thirtyone", "loveletter", "ruins", "hanabi", "hoshi", "wirecut", "liardice", "mendou", "nyokki")},
+    **{game: "party" for game in ("uno", "doubt", "babanuki", "janken", "bingo", "thirtyone", "loveletter", "ruins", "hanabi", "hoshi", "wirecut", "liardice", "mendou", "nyokki", "trpg")},
     **{game: "word" for game in ("jinrou", "wordwolf", "ngword", "shiritori", "quiz", "liequiz", "cipher", "justone", "ito", "insider", "codenames", "twochoice", "majority", "onenight", "gauge", "yotsuba")},
     **{game: "solo" for game in ("wordle", "shinkei", "guess", "flash", "minesweeper", "sudoku", "game2048", "nonogram", "highlow")},
     **{game: "board" for game in ("daifugo", "othello", "poker", "shogi", "chess", "koikoi", "gomoku", "connect4")},

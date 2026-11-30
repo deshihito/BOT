@@ -57,6 +57,7 @@ zetamodoki）は、本体を core/game/<機能>/entry.py へ verbatim 移植し�
     sokunuke_rta       core.game.sokunuke_rta.cog
     sudoku             core.game.sudoku.cog
     thirtyone          core.game.thirtyone.cog
+    trpg               core.game.trpg.cog
     twochoice          core.game.twochoice.cog
     uno                core.game.uno.cog
     wirecut            core.game.wirecut.cog
@@ -141,6 +142,7 @@ _FEATURE_MODULES = (
     ("sokunuke_rta", "core.game.sokunuke_rta.cog"),
     ("sudoku", "core.game.sudoku.cog"),
     ("thirtyone", "core.game.thirtyone.cog"),
+    ("trpg", "core.game.trpg.cog"),
     ("twochoice", "core.game.twochoice.cog"),
     ("uno", "core.game.uno.cog"),
     ("wirecut", "core.game.wirecut.cog"),

@@ -31,7 +31,7 @@
 
 対象ゲーム（ターン制で状態が素直に JSON 化できるもの）:
     shogi / chess / othello / daifugo / babanuki / shinkei / shiritori /
-    uno / wordle / gomoku / connect4
+    uno / wordle / gomoku / connect4 / trpg（フェーズ遷移ごとの保存）
     jinrou（フェーズ境界スナップショット方式。core/game/jinrou/jinrou_snapshot.py が
     入力が集まりきった境界でのみ保存し、gameloop.restore_jinrou_sessions が
     境界から再構築する。フェーズ途中経過は復旧対象外）
@@ -70,7 +70,7 @@ _STRAY_PATH = data_paths.stray_path(Path(__file__).resolve().parent.parent / "ga
 GAME_IDS = (
     "shogi", "chess", "othello", "daifugo", "babanuki",
     "shinkei", "shiritori", "uno", "wordle",
-    "gomoku", "connect4", "jinrou",
+    "gomoku", "connect4", "jinrou", "trpg",
 )
 
 FLUSH_EVERY_EVENTS = 5

@@ -87,10 +87,11 @@ class UnifiedBoardGenreTest(unittest.TestCase):
         # WORLD BOX連携（support:worldbox_link）追加で全体 255→256。
         # オプトアウト設定（general:optout_settings）追加で general 75→76 / 全体 256→257。
         # コメントガチャ設定（support:commentgacha）追加で全体 257→258。
+        # AI TRPG（game:trpg）追加で全体 258→259。
         from core.general import action_registry
 
         specs = list(action_registry.default_registry()._by_id.values())
-        self.assertEqual(len(specs), 258)
+        self.assertEqual(len(specs), 259)
         self.assertEqual(len([s for s in specs if s.root == "general"]), 76)
 
 

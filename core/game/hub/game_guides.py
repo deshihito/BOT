@@ -1727,7 +1727,39 @@ GAME_GUIDES["nyokki"] = {
 """,
 }
 
-GAME_ORDER = ["jinrou", "wordwolf", "uno", "doubt", "ngword", "shiritori", "janken", "wordle", "shinkei", "babanuki", "guess", "flash", "minesweeper", "daifugo", "othello", "poker", "shogi", "chess", "quiz", "bingo", "majority", "onenight", "loveletter", "codenames", "twochoice", "thirtyone", "koikoi", "gomoku", "connect4", "sudoku", "game2048", "nonogram", "highlow", "justone", "ito", "insider", "gauge", "ruins", "hanabi", "hoshi", "liequiz", "cipher", "wirecut", "liardice", "mendou", "yotsuba", "nyokki"]
+GAME_GUIDES["trpg"] = {
+    "id": "trpg",
+    "name": "AI TRPG",
+    "category": "game",
+    "summary": "AIがゲームマスターを務めるTRPG。キャラクターを作り、自由に行動を宣言して、ダイス判定で物語を進める。",
+    "players": "1〜4人",
+    "min_players": 1,
+    "max_players": 4,
+    "duration": "60〜90分",
+    "commands": ["/game"],
+    "guide": """## 概要
+AIがゲームマスター（GM）を務めるTRPGです。判定はダイス100面（d100）で、技能値以下を出せば成功という技能％型のルールを使います。テーマは現代ミステリ・現代ホラー・ファンタジー冒険から選べます。
+
+## 人数
+1〜4人で遊べます。参加にはテーマごとのキャラクターが必要です。
+
+## 所要時間
+60〜90分が目安です。宣言を考える時間も含めた、ゆったりした進行です。
+
+## 遊び方
+1. `/game` で「AI TRPG」を選び、「募集する」を押します。
+2. ホストがテーマを選び、参加者は「参加する」を押します。キャラクターが無い人は、職業と興味技能を選んでその場で作成します（能力値はダイスで決まります）。
+3. ホストが「開始する」を押すと、専用スレッドが立ち、シナリオの導入とハンドアウトが表示されます。
+4. 行動や発言はスレッドにそのまま書いてください。キャラ外の発言は行頭に `//` を付けます。全員の宣言が揃ったら「GM進行」を押すと、GMがまとめて結果を語ります。
+5. GMから判定を求められた人は「判定を振る」を押して自分でダイスを振ります。出目と成功・失敗は自動で確定し、次のGM進行で結果に応じた描写が返ります。
+6. シナリオの結末に到達するとエピローグが表示されて終了します。キャラクターは保存され、次のセッションにも連れて行けます。
+
+## コマンド
+- `/game`: パーティーゲームの入口
+""",
+}
+
+GAME_ORDER = ["jinrou", "wordwolf", "uno", "doubt", "ngword", "shiritori", "janken", "wordle", "shinkei", "babanuki", "guess", "flash", "minesweeper", "daifugo", "othello", "poker", "shogi", "chess", "quiz", "bingo", "majority", "onenight", "loveletter", "codenames", "twochoice", "thirtyone", "koikoi", "gomoku", "connect4", "sudoku", "game2048", "nonogram", "highlow", "justone", "ito", "insider", "gauge", "ruins", "hanabi", "hoshi", "liequiz", "cipher", "wirecut", "liardice", "mendou", "yotsuba", "nyokki", "trpg"]
 
 
 # ----------------------------------------------------------------------
@@ -1755,7 +1787,7 @@ PREVIEW_NOTICE = "予期せぬバグが発生することがあります、実�
 #: - hanabi（花火大会）: ヒントの否定情報を保持しない v1 簡略化（ラウンド4ログ）。
 #: - hoshi（星か爆弾か）: 失敗時の喪失ディスクが原典の選択式でなく
 #:   ランダムになる v1 簡略化（ラウンド4ログ）。
-PREVIEW_GAMES = frozenset({"wirecut", "liardice", "ito", "hanabi", "hoshi"})
+PREVIEW_GAMES = frozenset({"wirecut", "liardice", "ito", "hanabi", "hoshi", "trpg"})
 
 
 def is_preview_game(game_id: str) -> bool:

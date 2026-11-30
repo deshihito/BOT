@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "total": 258,
+  "total": 259,
   "counts": {
     "general": 76,
     "vc": 47,
-    "game": 48,
+    "game": 49,
     "support": 86,
     "help": 1
   },
-  "game_count": 47,
+  "game_count": 48,
   "roots": [
     {
       "root": "general",
@@ -1237,6 +1237,13 @@
               "title": "ゲーム開始: にょっきゲーム",
               "description": "「たけのこニョッキ」の読み合いゲーム。順番なしで、タイミングを見て番号をチャットで宣言する。",
               "note": "2〜8人／約5分"
+            },
+            {
+              "id": "game:game:trpg",
+              "value": "game:trpg",
+              "title": "ゲーム開始: AI TRPG",
+              "description": "AIがゲームマスターを務めるTRPG。キャラクターを作り、自由に行動を宣言して、ダイス判定で物語を進める。",
+              "note": "1〜4人／60〜90分"
             },
             {
               "id": "game:game:monthly_king",
