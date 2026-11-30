@@ -122,7 +122,8 @@ class AgentRunner:
 
     # -- main loop ---------------------------------------------------------------
     def run(self, task: str, profile: AgentProfile, mode: str = "accept-edits",
-            session_id: str | None = None, create_branch: bool = False,
+            session_id: str | None = None, resume: bool = False,
+            create_branch: bool = False,
             allow_delegate: bool = True, depth: int = 0) -> dict:
         root = self.root
         session_id = session_id or uuid.uuid4().hex[:12]
@@ -147,10 +148,15 @@ class AgentRunner:
             any(s.enabled for s in self.config.subagents)
         schemas = schemas_for(allowed, include_delegate=can_delegate)
 
+        prior = self._prior_turns(session_id, profile) if resume else []
+        if prior:
+            self.log(f"前の会話（{len(prior) // 2} 件）を引き継いだ")
         messages: list[dict] = [
             {"role": "system", "content": self._system_prompt(profile, mode, can_delegate)},
+            *prior,
             {"role": "user", "content": task},
         ]
+        task_index = len(messages) - 1
         steps_log: list[str] = []
         usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         status = "max_steps"
@@ -177,7 +183,7 @@ class AgentRunner:
                                             steps_log, step)
                     if note:
                         messages = [
-                            messages[0], messages[1],
+                            messages[0], messages[task_index],
                             {"role": "user", "content":
                              "[harness checkpoint — your own notes from earlier in "
                              "this run; the raw tool results were compacted away "
@@ -186,6 +192,7 @@ class AgentRunner:
                             {"role": "user", "content":
                              "Continue the task now, following your checkpoint notes."},
                         ]
+                        task_index = 1
                         checkpoints += 1
                         last_checkpoint_step = step
                         self.log("ここまでの所見をメモにまとめた（文脈を節約して続行）")
@@ -429,6 +436,58 @@ class AgentRunner:
                 "the changes yourself with edit_file if they are good. Do not assume they are merged.")
 
     # -- sessions --------------------------------------------------------------------
+    def _prior_turns(self, session_id: str, profile: AgentProfile) -> list[dict]:
+        """Carry the earlier turns of a session into a new run: each past
+        task paired with the final answer it produced. Raw tool traffic is
+        dropped — the answers carry the conclusions. The total is capped
+        at a quarter of the model's context window (and 24K tokens),
+        dropping the oldest turns first; the most recent turn is always
+        kept. Harness-injected user messages (checkpoints, wrap-up
+        prompts) are not user turns and are skipped."""
+        path = self.root / ".ago-harness" / "sessions" / f"{session_id}.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            saved = data.get("messages") or []
+        except Exception:
+            return []
+        pairs: list[tuple[str, str]] = []
+        task: str | None = None
+        answer = ""
+        for m in saved:
+            role, content = m.get("role"), m.get("content")
+            if not isinstance(content, str):
+                continue
+            if role == "user":
+                if content.startswith("[harness") or content == \
+                        "Continue the task now, following your checkpoint notes.":
+                    continue
+                if task is not None and answer:
+                    pairs.append((task, answer))
+                task, answer = content, ""
+            elif role == "assistant" and content.strip():
+                answer = content
+        if task is not None and answer:
+            pairs.append((task, answer))
+        window = 32000
+        getter = getattr(self.client, "model_context_window", None)
+        if callable(getter):
+            try:
+                window = getter(profile.model) or window
+            except Exception:
+                pass
+        budget = max(4000, min(int(window * 0.25), 24000))
+        out: list[dict] = []
+        total = 0
+        for t, a in reversed(pairs):
+            a = a[:4000]
+            cost = (len(t) + len(a)) // 3
+            if out and total + cost > budget:
+                break
+            out = [{"role": "user", "content": t},
+                   {"role": "assistant", "content": a}] + out
+            total += cost
+        return out
+
     def _save_session(self, session_id: str, task: str, profile: AgentProfile,
                       mode: str, messages: list[dict], status: str, steps: int) -> None:
         sdir = self.root / ".ago-harness" / "sessions"
