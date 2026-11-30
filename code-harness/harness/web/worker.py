@@ -38,7 +38,8 @@ def main(spec_path: str) -> int:
         client = GatewayClient(spec["gateway_url"], spec["gateway_token"])
         factory = lambda: GatewayClient(spec["gateway_url"], spec["gateway_token"])  # noqa: E731
         runner = AgentRunner(cfg, spec["workspace"], client=client, log=_log,
-                             client_factory=factory)
+                             client_factory=factory,
+                             state_dir=spec.get("state_dir"))
         result = runner.run(spec["task"], profile, mode=spec.get("mode", "accept-edits"),
                             session_id=spec.get("session_id"),
                             resume=bool(spec.get("resume")), create_branch=False)
