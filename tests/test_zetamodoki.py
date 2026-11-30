@@ -4,29 +4,29 @@ from unittest.mock import AsyncMock, patch
 from cogs.game import CharacterSelect, ChatButtonView, CharacterSelectView, ModeButton, PRESETS, ZetaModoki
 
 
-class ZetaModokiLogfareTests(unittest.IsolatedAsyncioTestCase):
-    async def test_logfare_receives_persona_and_ordered_conversation_history(self):
+class ZetaModokiDeepAITests(unittest.IsolatedAsyncioTestCase):
+    async def test_deepai_receives_persona_and_ordered_conversation_history(self):
         cog = ZetaModoki(bot=None)
         cog.active_personas[123] = PRESETS["alice"]
         cog.chat_histories[123] = [{"user": "雨が強いね", "bot": "そうですね。"}]
         request = {}
         sent_deltas = []
 
-        async def fake_stream(model, messages, *, max_tokens):
-            request.update(model=model, messages=messages, max_tokens=max_tokens)
-            yield "窓の外を"
-            yield "見ます。"
+        async def fake_chat(model, messages, *, max_tokens, timeout_seconds=None):
+            request.update(model=model, messages=messages, max_tokens=max_tokens,
+                           timeout_seconds=timeout_seconds)
+            return "窓の外を見ます。"
 
         async def collect_delta(delta):
             sent_deltas.append(delta)
 
-        with patch("cogs.game.logfare.chat_stream", new=fake_stream):
+        with patch("cogs.game.ai_deepai_code.chat", new=fake_chat):
             result = await cog._generate_response(
                 123, "本が好き？", on_delta=collect_delta, requester_id=7
             )
 
         self.assertEqual(result, "窓の外を見ます。")
-        self.assertEqual(request["model"], "gemma-4-26b")
+        self.assertEqual(request["model"], "muse-ember")
         self.assertEqual(request["messages"][0], {
             "role": "system",
             "content": PRESETS["alice"].build_system_instruction(),
@@ -40,15 +40,18 @@ class ZetaModokiLogfareTests(unittest.IsolatedAsyncioTestCase):
             {"role": "assistant", "content": "そうですね。"},
             {"role": "user", "content": "本が好き？"},
         ])
-        self.assertEqual(request["max_tokens"], 2400)
-        self.assertEqual(sent_deltas, ["窓の外を", "見ます。"])
+        # DeepAI 経路では推論が本文を食い潰す空返信を防ぐため下限まで広げる。
+        self.assertEqual(request["max_tokens"], 6000)
+        self.assertEqual(request["timeout_seconds"], 120.0)
+        # 非ストリーミングなので全文が1デルタで届く。
+        self.assertEqual(sent_deltas, ["窓の外を見ます。"])
         self.assertEqual(cog.chat_histories[123][-1], {
             "user": "本が好き？", "bot": "窓の外を見ます。"
         })
         self.assertNotIn(123, cog.failed_requests)
 
     async def test_model_can_be_overridden_for_this_feature(self):
-        with patch.dict("os.environ", {"LOGFARE_ZETAMODOKI_MODEL": "model-x"}):
+        with patch.dict("os.environ", {"DEEPAI_ZETAMODOKI_MODEL": "model-x"}):
             cog = ZetaModoki(bot=None)
         self.assertEqual(cog.model_name, "model-x")
 
@@ -57,11 +60,10 @@ class ZetaModokiLogfareTests(unittest.IsolatedAsyncioTestCase):
         cog.active_personas[123] = PRESETS["alice"]
         cog.chat_histories[123] = []
 
-        async def empty_stream(*args, **kwargs):
-            if False:
-                yield ""
+        async def empty_chat(*args, **kwargs):
+            return ""
 
-        with patch("cogs.game.logfare.chat_stream", new=empty_stream):
+        with patch("cogs.game.ai_deepai_code.chat", new=empty_chat):
             result = await cog._generate_response(123, "こんにちは", requester_id=7)
 
         self.assertIn("AIから返答がありませんでした", result)
@@ -73,11 +75,10 @@ class ZetaModokiLogfareTests(unittest.IsolatedAsyncioTestCase):
         cog.active_personas[123] = PRESETS["alice"]
         cog.chat_histories[123] = []
 
-        async def failing_stream(*args, **kwargs):
+        async def failing_chat(*args, **kwargs):
             raise RuntimeError("temporary error")
-            yield ""
 
-        with patch("cogs.game.logfare.chat_stream", new=failing_stream):
+        with patch("cogs.game.ai_deepai_code.chat", new=failing_chat):
             result = await cog._generate_response(123, "もう一度", requester_id=99)
 
         self.assertIn("temporary error", result)

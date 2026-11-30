@@ -9,7 +9,7 @@ from discord.ext import commands
 from typing import Dict, List, Optional
 import re
 import os
-from core.general.ai import logfare
+from core.general.ai import ai_deepai_code
 from core.support.panel_v2 import as_panel_v2, edit_panel_v2
 from core.game.zeta.chat_ui import logger, ResponseModal, ChatButtonView, DeleteThreadConfirmView, ModeButton, ModeBackButton, CharacterSelect, CharacterSelectView  # noqa: F401
 from core.game.zeta.common import logger, BotPersona, PRESETS, MAX_CUSTOM_PER_USER, DEFAULT_ICON_URL, CUSTOM_FILE, _FORBIDDEN_NAME_WORDS, _clip, validate_custom_fields  # noqa: F401
@@ -18,13 +18,26 @@ from core.game.zeta.store import logger, CustomSituationStore  # noqa: F401
 
 logger = logging.getLogger("cogs.zetamodoki")
 
+# DeepAI Code 経路の既定モデル。選定基準は Luna AI と同じくペルソナの
+# 演じ切り（人格維持）で、2026-11-30 の実ペルソナ prompt ベンチで最良
+# だった muse-ember を使う。free ティア（Theos を消費しない）モデル。
+DEEPAI_DEFAULT_MODEL = "muse-ember"
+# DeepAI のモデルは推論トークンも上限に含まれる。実測では上限 2000 で
+# 推論が本文を食い潰して空返信が頻発したため、下限を広げる（Luna と同値）。
+DEEPAI_MIN_COMPLETION_TOKENS = 6000
+# DeepAI Code の共有クライアントは既定45秒タイムアウトだが、ロールプレイの
+# 文脈（人格＋履歴20件）では生成が超えることがあるため引き上げる（Luna と同値）。
+DEEPAI_TIMEOUT_SECONDS = 120.0
+# 返信本文の希望予算。DeepAI 経路では下限 (6000) まで広げて渡す。
+REPLY_MAX_TOKENS = 2400
+
 
 class ZetaModoki(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # ロールプレイ向けの会話品質を優先し、LogfareのGemma 4 26Bを既定にする。
-        default_model = "gemma-4-26b"
-        self.model_name = os.getenv("LOGFARE_ZETAMODOKI_MODEL", default_model).strip() or default_model
+        # ロールプレイ向けの演じ切りを優先し、DeepAI Codeのmuse-emberを既定にする。
+        default_model = DEEPAI_DEFAULT_MODEL
+        self.model_name = os.getenv("DEEPAI_ZETAMODOKI_MODEL", default_model).strip() or default_model
 
         # チャンネルID (int) をキーとして管理
         self.active_personas: Dict[int, BotPersona] = {}
@@ -146,7 +159,7 @@ class ZetaModoki(commands.Cog):
         user_input: str,
         requester_id: int,
     ):
-        """Logfareの生成差分を文単位で送り、失敗時は再試行ボタンを付ける。"""
+        """生成差分を文単位で送り、失敗時は再試行ボタンを付ける。"""
         pending = ""
         last_message = None
 
@@ -239,6 +252,22 @@ class ZetaModoki(commands.Cog):
             return 500
         return None
 
+    async def _deepai_chat_stream(self, messages, *, max_tokens: int):
+        """DeepAI Code から本文を返す（共有クライアント経由、非ストリーミング）。
+
+        !ai ルートと同じ ai_deepai_code.chat を使うため、free ティアの
+        実行段ガードやレーン探査はそちらに集約される。ストリーミングでは
+        ないので全文を1デルタとして返す。推論が本文を食い潰して空返信に
+        なるのを防ぐため、上限は DEEPAI_MIN_COMPLETION_TOKENS まで広げる。
+        空応答や free 以外のモデルは ai_deepai_code 側が例外で弾く。
+        """
+        text = await ai_deepai_code.chat(
+            self.model_name, messages,
+            max_tokens=max(max_tokens, DEEPAI_MIN_COMPLETION_TOKENS),
+            timeout_seconds=DEEPAI_TIMEOUT_SECONDS)
+        if text:
+            yield text
+
     async def _generate_response(
         self,
         channel_id: int,
@@ -250,7 +279,7 @@ class ZetaModoki(commands.Cog):
         history = self.chat_histories.get(channel_id, [])
 
         messages = [{"role": "system", "content": persona.build_system_instruction()}]
-        # 最初の発言も含め、assistant/userの対話順をLogfareへ渡して人格と文脈を維持する。
+        # 最初の発言も含め、assistant/userの対話順を生成側へ渡して人格と文脈を維持する。
         messages.append({"role": "assistant", "content": persona.first_message})
         for turn in history:
             messages.append({"role": "user", "content": turn["user"]})
@@ -259,7 +288,7 @@ class ZetaModoki(commands.Cog):
 
         try:
             reply_parts = []
-            async for delta in logfare.chat_stream(self.model_name, messages, max_tokens=2400):
+            async for delta in self._deepai_chat_stream(messages, max_tokens=REPLY_MAX_TOKENS):
                 reply_parts.append(delta)
                 if on_delta is not None:
                     await on_delta(delta)

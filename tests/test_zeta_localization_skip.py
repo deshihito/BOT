@@ -62,11 +62,10 @@ class ZetaHistoryOriginalTest(unittest.IsolatedAsyncioTestCase):
         cog.active_personas[777] = _persona()
         original = "（笑顔で）やあ！今日は良い天気だね。設定の話は後にしよう。"
 
-        async def fake_stream(*_args, **_kwargs):
-            yield original[:10]
-            yield original[10:]
+        async def fake_chat(*_args, **_kwargs):
+            return original
 
-        with patch("cogs.game.logfare.chat_stream", side_effect=lambda *a, **k: fake_stream()):
+        with patch("cogs.game.ai_deepai_code.chat", new=fake_chat):
             reply = await cog._generate_response(777, "おはよう", requester_id=42)
         self.assertEqual(reply, original)
         history = cog.chat_histories[777]
