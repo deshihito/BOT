@@ -88,9 +88,15 @@ def git_diff(root: Path) -> tuple[str, str]:
 
 class AgentRunner:
     def __init__(self, config: HarnessConfig, root: str | Path,
-                 client=None, log=print, client_factory=None, git_backend=None):
+                 client=None, log=print, client_factory=None, git_backend=None,
+                 state_dir=None):
         self.config = config
         self.root = Path(root).resolve()
+        # Session files live under state_dir (default: the root's own
+        # .ago-harness). The Web worker passes the PROJECT's state dir so
+        # a Bot's memory survives across per-job worktrees.
+        self.state_dir = (Path(state_dir).resolve() if state_dir
+                          else self.root / ".ago-harness")
         self.client = client or DeepAIClient()
         self._client_factory = client_factory or (lambda: DeepAIClient())
         self.log = log
@@ -448,7 +454,8 @@ class AgentRunner:
         worker = AgentRunner(self.config, work_root,
                              client=self._client_factory(), log=self.log,
                              client_factory=self._client_factory,
-                             git_backend=self._backend())
+                             git_backend=self._backend(),
+                             state_dir=self.state_dir)
         result = worker.run(task, profile, mode="accept-edits",
                             create_branch=False, allow_delegate=False, depth=depth + 1)
         diff_stat = result.get("diff_stat") or "(no changes)"
@@ -468,7 +475,7 @@ class AgentRunner:
         dropping the oldest turns first; the most recent turn is always
         kept. Harness-injected user messages (checkpoints, wrap-up
         prompts) are not user turns and are skipped."""
-        path = self.root / ".ago-harness" / "sessions" / f"{session_id}.json"
+        path = self.state_dir / "sessions" / f"{session_id}.json"
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             saved = data.get("messages") or []
@@ -514,7 +521,7 @@ class AgentRunner:
 
     def _save_session(self, session_id: str, task: str, profile: AgentProfile,
                       mode: str, messages: list[dict], status: str, steps: int) -> None:
-        sdir = self.root / ".ago-harness" / "sessions"
+        sdir = self.state_dir / "sessions"
         sdir.mkdir(parents=True, exist_ok=True)
         data = {"id": session_id, "task": task, "profile": profile.name,
                 "model": profile.model, "mode": mode, "status": status,

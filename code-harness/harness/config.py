@@ -51,7 +51,7 @@ class AgentProfile:
 
 @dataclass
 class GlobalSettings:
-    parallelism: int = 3
+    parallelism: int = 8
     web_search_enabled: bool = True
     same_error_limit: int = 3
     bad_tool_call_limit: int = 2

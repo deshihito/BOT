@@ -14,8 +14,8 @@ Configuration via environment:
   DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET
   GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET
   AGO_HARNESS_DEV_LOGIN=1 enable /auth/dev (testing only, never in prod)
-  AGO_WEB_MAX_CONCURRENT  global running jobs (default 3)
-  AGO_WEB_PER_USER        running jobs per user (default 1)
+  AGO_WEB_MAX_CONCURRENT  global running jobs (default 10)
+  AGO_WEB_PER_USER        running jobs per user (default 3)
   AGO_WEB_DAILY_TASKS     jobs per user per day (default 20)
   AGO_HARNESS_FAKE_MODEL=1 scripted fake model (tests)
 """
@@ -25,6 +25,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -121,8 +122,8 @@ class WebApp:
         bp = os.environ.get("AGO_WEB_BASE_PATH", "").strip()
         self.base_path = ("/" + bp.strip("/")) if bp.strip("/") else ""
         self.dev_login = bool(os.environ.get("AGO_HARNESS_DEV_LOGIN"))
-        self.max_concurrent = _env_int("AGO_WEB_MAX_CONCURRENT", 3)
-        self.per_user = _env_int("AGO_WEB_PER_USER", 1)
+        self.max_concurrent = _env_int("AGO_WEB_MAX_CONCURRENT", 10)
+        self.per_user = _env_int("AGO_WEB_PER_USER", 3)
         self.daily_tasks = _env_int("AGO_WEB_DAILY_TASKS", 20)
         self.config_file = str(self.data / "harness-config.json")
         self._procs: dict[str, subprocess.Popen] = {}
@@ -173,32 +174,64 @@ class WebApp:
         workspace = Path(project["workspace"])
         job_dir = self.data / "jobs" / job["id"]
         job_dir.mkdir(parents=True, exist_ok=True)
-        # refuse to mix with unshipped changes from an earlier run, and put
-        # every repo unit on the job branch (multi-repo aware)
         branch = f"harness/{job['id']}"
         units = self.repo_units(project) or [{"dir": workspace, "full": project.get("github_full_name")}]
-        for unit in units:
-            d = unit["dir"]
-            code, status_out = _git(d, "status", "--porcelain")
-            dirty = [ln for ln in status_out.splitlines()
-                     if ln.strip() and ".ago-harness" not in ln]
-            if code == 0 and dirty:
-                self.store.update_job(
-                    job["id"], status="failed",
-                    error=f"workspace has unshipped changes in {d.name}; "
-                          "ship or discard the previous run first")
-                return
-            code, out = _git(d, "checkout", "-q", "-B", branch)
-            if code != 0:
-                self.store.update_job(job["id"], status="failed",
-                                      error=f"branch creation failed in {d.name}: {out[:300]}")
-                return
+        git_units = [u for u in units if (u["dir"] / ".git").exists()]
+        run_workspace = workspace
+        if git_units:
+            # Grok Bot shape: many Bots work the same machine in parallel.
+            # A git-backed project gives every job its own worktree on its
+            # own branch; the base workspace is never touched by a run.
+            wt_root = job_dir / "wt"
+            for unit in git_units:
+                d = unit["dir"]
+                target = wt_root if len(git_units) == 1 else wt_root / d.name
+                _, st = _git(d, "status", "--porcelain")
+                if not [ln for ln in st.splitlines()
+                        if ln.strip() and ".ago-harness" not in ln]:
+                    for cand in ("main", "master"):
+                        code, _ = _git(d, "checkout", "-q", cand)
+                        if code == 0:
+                            break
+                if target.exists():
+                    _git(d, "worktree", "remove", "--force", str(target))
+                    shutil.rmtree(target, ignore_errors=True)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                code, out = _git(d, "worktree", "add", "-B", branch,
+                                 str(target), "HEAD")
+                if code != 0:
+                    self.store.update_job(
+                        job["id"], status="failed",
+                        error=f"worktree creation failed in {d.name}: {out[:300]}")
+                    return
+            run_workspace = wt_root
+        else:
+            # no git: the shared workspace itself is the work area, so
+            # keep the unshipped-changes guard and the branch checkout
+            for unit in units:
+                d = unit["dir"]
+                code, status_out = _git(d, "status", "--porcelain")
+                dirty = [ln for ln in status_out.splitlines()
+                         if ln.strip() and ".ago-harness" not in ln]
+                if code == 0 and dirty:
+                    self.store.update_job(
+                        job["id"], status="failed",
+                        error=f"workspace has unshipped changes in {d.name}; "
+                              "ship or discard the previous run first")
+                    return
+                code, out = _git(d, "checkout", "-q", "-B", branch)
+                if code != 0:
+                    self.store.update_job(
+                        job["id"], status="failed",
+                        error=f"branch creation failed in {d.name}: {out[:300]}")
+                    return
         token = self.gateway.register(job["id"])
         self._tokens[job["id"]] = token
         spec = {
             "task": job["task"], "profile_name": job["profile"], "mode": job["mode"],
-            "session_id": f"web-{project['id']}", "resume": True,
-            "workspace": str(workspace),
+            "session_id": f"web-{project['id']}-{job['profile']}", "resume": True,
+            "workspace": str(run_workspace),
+            "state_dir": str(workspace / ".ago-harness"),
             "config": self.harness_config().to_dict(),
             "gateway_url": f"http://127.0.0.1:{self.port}{self.base_path}",
             "gateway_token": token,
@@ -252,20 +285,53 @@ class WebApp:
                 self._poll_jobs()
                 active = self.store.active_jobs()
                 if len(active) < self.max_concurrent:
-                    busy_users = {j["user_id"] for j in active}
-                    busy_projects = {j["project_id"] for j in active}
+                    user_counts: dict[int, int] = {}
+                    busy_projects: set[str] = set()
+                    par_cache: dict[str, bool] = {}
+
+                    def parallel_ok(pid: str) -> bool:
+                        if pid not in par_cache:
+                            par_cache[pid] = self._project_parallel_ok(pid)
+                        return par_cache[pid]
+
+                    for j in active:
+                        user_counts[j["user_id"]] = user_counts.get(j["user_id"], 0) + 1
+                        if not parallel_ok(j["project_id"]):
+                            busy_projects.add(j["project_id"])
                     for job in self.store.queued_jobs():
                         if len(active) >= self.max_concurrent:
                             break
-                        if job["user_id"] in busy_users or job["project_id"] in busy_projects:
+                        if user_counts.get(job["user_id"], 0) >= self.per_user:
+                            continue
+                        if job["project_id"] in busy_projects:
                             continue
                         self._start_job(job)
                         active.append(job)
-                        busy_users.add(job["user_id"])
-                        busy_projects.add(job["project_id"])
+                        user_counts[job["user_id"]] = user_counts.get(job["user_id"], 0) + 1
+                        if not parallel_ok(job["project_id"]):
+                            busy_projects.add(job["project_id"])
             except Exception:
                 pass  # dispatcher must never die; job states remain consistent
             time.sleep(1)
+
+    def _project_parallel_ok(self, project_id: str) -> bool:
+        """Git-backed projects run jobs in parallel (per-job worktrees);
+        anything else stays exclusive to its shared workspace."""
+        project = self.store.project(project_id)
+        if not project:
+            return False
+        return any((u["dir"] / ".git").exists()
+                   for u in self.repo_units(project))
+
+    def _job_units(self, job: dict, project: dict) -> list[dict]:
+        """Repo units a job's changes live in: its worktree when one was
+        created, else the project workspace (pre-worktree jobs)."""
+        wt = self.data / "jobs" / job["id"] / "wt"
+        if wt.exists():
+            view = dict(project)
+            view["workspace"] = str(wt)
+            return self.repo_units(view)
+        return self.repo_units(project)
 
     # -- git publishing ---------------------------------------------------------------
     # Two callers share these helpers: the manual shipping gate (the user's
@@ -347,7 +413,7 @@ class WebApp:
             raise ValueError("GitHub is not connected")
         token = conn["access_token"]
         branch = job["branch"] or f"harness/{job['id']}"
-        units = [u for u in self.repo_units(project) if u["full"]]
+        units = [u for u in self._job_units(job, project) if u["full"]]
         if not units:
             raise ValueError("no GitHub repository in this project")
         pr_urls: list[str] = []
@@ -384,7 +450,7 @@ class WebApp:
             return 400, {"error": "GitHub is not connected"}
         token = conn["access_token"]
         branch = job["branch"] or f"harness/{job['id']}"
-        units = [u for u in self.repo_units(project) if u["full"]]
+        units = [u for u in self._job_units(job, project) if u["full"]]
         want = payload.get("repo")
         if want:
             # models pass the GitHub repo name as often as the directory
