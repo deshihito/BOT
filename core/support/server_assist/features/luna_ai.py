@@ -73,9 +73,13 @@ DEFAULT_MODEL = "gemma-4-26b"
 # muse-ember が最良だった。free ティア（Theos を消費しない）モデル。
 DEEPAI_DEFAULT_MODEL = "muse-ember"
 # DeepAI のモデルは推論トークンも上限に含まれる。実測では上限 2000 で
-# 推論が本文を食い潰して空返信が頻発し（3モデル中2モデルで発生）、
-# 6000 では全件返ったため、DeepAI 経路の下限として広げる。
+# 推論が本文を食い潰して空返信が頻発した（3モデル中2モデルで発生）。
+# 対策は固定の下限ではなく、出力予算を目録の上限 (maxTokens) で設定し、
+# 入力と合わせて文脈窓 (contextWindow) を超える分だけリサイズする
+# （_deepai_output_budget）。目録が取れない時だけこの下限に倒す。
 DEEPAI_MIN_COMPLETION_TOKENS = 6000
+# 文脈窓のリサイズ時に残す安全マージン（トークン数）。
+DEEPAI_CONTEXT_MARGIN_TOKENS = 1024
 # DeepAI Code の共有クライアントは既定45秒タイムアウトだが、Luna の
 # 文脈（履歴＋記憶＋資料）では生成が超えることがあるため引き上げる。
 DEEPAI_TIMEOUT_SECONDS = 120.0
@@ -414,6 +418,56 @@ async def _sarashina_chat_stream(
     raise last_error
 
 
+def _deepai_budget_from_catalog(
+        entry: dict[str, Any] | None, messages: list[dict[str, Any]], *,
+        max_tokens: int) -> int:
+    """出力予算を決める（純関数）: 目録の上限で設定し、窓を超える分はリサイズ。
+
+    - 基本は目録の maxTokens（モデルの出力上限）をそのまま使う。推論
+      トークンも上限に含まれるため、呼び出し側の小さな予算 (返信800等)
+      では推論が本文を食い潰して空返信になる。
+    - 入力＋出力が文脈窓 (contextWindow) を超える場合は、窓から入力
+      推定とマージンを引いた分まで出力をリサイズ（縮小）する。入力
+      推定は日本語の最悪側として1文字=1トークンで数える。
+    - 目録に上限情報が無い場合は従来の下限方式に倒す。
+    """
+    fallback = max(max_tokens, DEEPAI_MIN_COMPLETION_TOKENS)
+    if not entry:
+        return fallback
+    try:
+        cap = int(entry.get("maxTokens") or 0)
+        window = int(entry.get("contextWindow") or 0)
+    except (TypeError, ValueError):
+        return fallback
+    if cap <= 0 and window <= 0:
+        return fallback
+    budget = cap if cap > 0 else window
+    if window > 0:
+        input_estimate = sum(len(str(m.get("content", ""))) for m in messages)
+        budget = min(budget, window - input_estimate - DEEPAI_CONTEXT_MARGIN_TOKENS)
+    if budget <= 0:
+        return fallback
+    return budget
+
+
+async def _deepai_output_budget(
+        messages: list[dict[str, Any]], *, max_tokens: int, model: str) -> int:
+    """モデルの目録エントリを引いて _deepai_budget_from_catalog で予算を決める。
+
+    目録が取得できない・モデルが見つからない場合は下限方式に倒す
+    （chat 側の実行段ガードが別途 free 判定を行うため、ここでは
+    取得失敗をエラーにしない）。
+    """
+    entry = None
+    try:
+        models = await ai_deepai_code.fetch_models()
+    except Exception:
+        models = []
+    bare = (model or "").removeprefix(ai_deepai_code.PREFIX)
+    entry = next((m for m in models if m.get("id") == bare), None)
+    return _deepai_budget_from_catalog(entry, messages, max_tokens=max_tokens)
+
+
 async def _deepai_chat_stream(
         messages: list[dict[str, Any]], *, max_tokens: int, model: str | None = None):
     """DeepAI Code から本文を返す（共有クライアント経由、非ストリーミング）。
@@ -421,13 +475,16 @@ async def _deepai_chat_stream(
     !ai ルートと同じ ai_deepai_code.chat を使うため、free ティアの
     実行段ガードやレーン探査はそちらに集約される。ストリーミングでは
     ないので全文を1デルタとして返す（_chat_text の ttft は総時間と
-    同じになる）。推論が本文を食い潰して空返信になるのを防ぐため、
-    上限は DEEPAI_MIN_COMPLETION_TOKENS まで広げる。空応答や free
-    以外のモデルは ai_deepai_code 側が DeepAICodeError で弾く。
+    同じになる）。出力予算は _deepai_output_budget（目録上限＋窓
+    リサイズ）で決める。空応答や free 以外のモデルは ai_deepai_code
+    側が DeepAICodeError で弾く。
     """
+    resolved_model = model or model_name()
+    budget = await _deepai_output_budget(
+        messages, max_tokens=max_tokens, model=resolved_model)
     text = await ai_deepai_code.chat(
-        model or model_name(), messages,
-        max_tokens=max(max_tokens, DEEPAI_MIN_COMPLETION_TOKENS),
+        resolved_model, messages,
+        max_tokens=budget,
         timeout_seconds=DEEPAI_TIMEOUT_SECONDS)
     if text:
         yield text

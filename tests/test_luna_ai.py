@@ -1474,6 +1474,55 @@ class DeepaiTest(unittest.IsolatedAsyncioTestCase):
             with patch.object(luna.ai_deepai_code, "fetch_models", failing_fetch):
                 self.assertFalse(await luna._images_supported())
 
+    def test_deepai_budget_uses_catalog_cap(self):
+        entry = {"maxTokens": 131072, "contextWindow": 320000}
+        messages = [{"role": "user", "content": "hi"}]
+        self.assertEqual(
+            luna._deepai_budget_from_catalog(entry, messages, max_tokens=800),
+            131072)
+
+    def test_deepai_budget_resizes_to_fit_window(self):
+        entry = {"maxTokens": 131072, "contextWindow": 10000}
+        messages = [{"role": "user", "content": "x" * 8000}]
+        budget = luna._deepai_budget_from_catalog(entry, messages, max_tokens=800)
+        # 窓 - 入力推定 (1文字=1トークン) - マージン まで縮める。
+        self.assertEqual(budget, 10000 - 8000 - luna.DEEPAI_CONTEXT_MARGIN_TOKENS)
+        self.assertLess(budget, 131072)
+
+    def test_deepai_budget_window_only_and_fallbacks(self):
+        messages = [{"role": "user", "content": "x" * 1000}]
+        self.assertEqual(
+            luna._deepai_budget_from_catalog(
+                {"contextWindow": 50000}, messages, max_tokens=800),
+            50000 - 1000 - luna.DEEPAI_CONTEXT_MARGIN_TOKENS)
+        # 目録が無い・上限情報が無い場合は下限方式に倒す。
+        self.assertEqual(
+            luna._deepai_budget_from_catalog(None, messages, max_tokens=800),
+            luna.DEEPAI_MIN_COMPLETION_TOKENS)
+        self.assertEqual(
+            luna._deepai_budget_from_catalog({}, messages, max_tokens=9000),
+            9000)
+
+    async def test_deepai_stream_uses_catalog_budget_when_available(self):
+        seen = {}
+
+        async def fake_fetch():
+            return [{"id": "muse-ember", "maxTokens": 131072,
+                     "contextWindow": 320000}]
+
+        async def fake_chat(model, messages, *, max_tokens, timeout_seconds=None):
+            seen["max_tokens"] = max_tokens
+            return "返事だよ"
+
+        with self._env():
+            self._pop_model_env()
+            with patch.object(luna.ai_deepai_code, "fetch_models", fake_fetch), \
+                    patch.object(luna.ai_deepai_code, "chat", fake_chat):
+                got = [delta async for delta in luna._deepai_chat_stream(
+                    [{"role": "user", "content": "hi"}], max_tokens=800)]
+        self.assertEqual(got, ["返事だよ"])
+        self.assertEqual(seen["max_tokens"], 131072)
+
     async def test_reply_deepai_error_fails_soft_and_removes_placeholder(self):
         channel = FakeLoadingChannel()
         runtime = luna._Runtime(guild_id=555, channel=channel)
