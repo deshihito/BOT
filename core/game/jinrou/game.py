@@ -61,6 +61,14 @@ class JinrouGame:
         self._original_channel = None
         self.review = []          # 振り返り表の記録（core/game/jinrou/jinrou_review.py）
         self.review_divines = {}  # その夜の占い結果 {占い師: (対象, 白/黒)}
+        # AI補完（core/game/jinrou/ai_fill.py）。OFF の試合では全部空のまま。
+        self.ai_fill = False      # 募集で AI補完が ON か
+        self.ai_players = {}      # {AI席ID: ペルソナ}
+        self.ai_private = {}      # {AI席ID: 私的情報（占い結果・守護履歴・霊媒結果・疑いメモ）}
+        self.ai_public_log = []   # 公開発言ログ [{name, text}]
+        self.ai_claims = []       # 公開された役職CO [{name, claim}]
+        self.ai_fallbacks = []    # 定型処理で進めた場面の記録（振り返り用）
+        self._ai_tasks = set()    # 実行中の AI 生成タスク（GC 防止）
         self.started = False  # 役職を配ってゲームループが動いている間 True（募集中は False）
 
     # 新しいゲームでも引き継ぐ項目（チャンネルの紐付け）。それ以外はすべて初期値に戻す。

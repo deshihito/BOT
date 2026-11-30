@@ -52,11 +52,14 @@ def build_state(game, boundary: str) -> dict | None:
     channel_id = getattr(channel, "id", None)
     if channel_id is None:
         return None
+    ai_players = getattr(game, "ai_players", None) or {}
     players = []
     for p in game.players:
         ref = game_restore.member_ref(p)
         if not ref.get("id"):
             return None
+        if p.id in ai_players:
+            ref["ai"] = True  # 復元時に VirtualPlayer として再構築する印
         players.append(ref)
     state = {
         "boundary": boundary,
@@ -80,6 +83,14 @@ def build_state(game, boundary: str) -> dict | None:
     for name in _INT_KEY_DICTS:
         value = getattr(game, name, {}) or {}
         state[name] = {str(k): v for k, v in value.items()}
+    # AI補完の状態（ペルソナ・私的情報・公開ログ）。通常戦では全部空/False。
+    state["ai_fill"] = bool(getattr(game, "ai_fill", False))
+    state["ai_players"] = {str(k): v for k, v in ai_players.items()}
+    ai_private = getattr(game, "ai_private", None) or {}
+    state["ai_private"] = {str(k): v for k, v in ai_private.items()}
+    state["ai_claims"] = list(getattr(game, "ai_claims", None) or [])
+    state["ai_public_log"] = list(getattr(game, "ai_public_log", None) or [])[-100:]
+    state["ai_fallbacks"] = list(getattr(game, "ai_fallbacks", None) or [])
     return state
 
 
@@ -144,6 +155,12 @@ def apply_state(game, state: dict, resolve_member) -> bool:
     for name in _INT_KEY_DICTS:
         raw = state.get(name) or {}
         setattr(game, name, {int(k): v for k, v in raw.items()})
+    game.ai_fill = bool(state.get("ai_fill"))
+    game.ai_players = {int(k): v for k, v in (state.get("ai_players") or {}).items()}
+    game.ai_private = {int(k): v for k, v in (state.get("ai_private") or {}).items()}
+    game.ai_claims = list(state.get("ai_claims") or [])
+    game.ai_public_log = list(state.get("ai_public_log") or [])
+    game.ai_fallbacks = list(state.get("ai_fallbacks") or [])
     game.night_actions = {}
     game.voted_count = {}
     game.in_discussion = False

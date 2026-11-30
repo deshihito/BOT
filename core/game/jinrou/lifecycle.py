@@ -39,7 +39,11 @@ class LifecycleMixin:
         for p_id, role in game.roles.items():
             if role in ["人狼", "デカ狼"]:
                 m = game.game_channel.guild.get_member(p_id)
-                if m: wolves.append(m.display_name)
+                if m:
+                    wolves.append(m.display_name)
+                else:
+                    # AI席など guild にいないプレイヤーは参加者リストから名前を引く
+                    wolves.append(jinrou_review.name_of(game, p_id))
         return "、".join(wolves) if wolves else "なし"
 
 
@@ -82,6 +86,16 @@ class LifecycleMixin:
                 except Exception:
                     logger.debug("人狼: メッセージの削除に失敗しました", exc_info=True)
                 return
+
+        # AI補完戦では、人間の公開発言を AI の文脈（公開ログ）に取り込む。
+        # 削除対象になった発言は上のチェックで return 済みなのでここには来ない。
+        if game.in_discussion and is_alive and getattr(game, "ai_players", None):
+            if not hasattr(game, "ai_public_log") or game.ai_public_log is None:
+                game.ai_public_log = []
+            game.ai_public_log.append(
+                {"name": message.author.display_name, "text": (message.content or "")[:200]})
+            if len(game.ai_public_log) > 200:
+                del game.ai_public_log[:-200]
 
         if game.in_discussion:
             if player_role == "議長" and is_alive:
@@ -142,6 +156,11 @@ class LifecycleMixin:
         # E-12: 役職配布は秘密情報。モジュール global random (MT) を共有せず
         # OS エントロピーの SystemRandom で抽選する。
         rng = random.SystemRandom()
+        # AI補完戦は固定プリセット（7人構成）で配る。通常戦の抽選には影響しない。
+        if getattr(game, "ai_fill", False):
+            from core.game.jinrou import ai_fill as jinrou_ai
+            jinrou_ai.assign_preset_roles(game, rng)
+            return
         num = len(game.players)
         num_wolves = max(1, num // 4)
 

@@ -115,6 +115,9 @@ def build_view(game):
     roles = [f"{SUCCESS if p.id in alive else '💀'} {name_of(game, p.id)}: {game.roles.get(p.id, '不明')}"
              for p in game.players]
     sections.append("**役職**\n" + ("\n".join(roles) or "-"))
+    ai_fallbacks = getattr(game, "ai_fallbacks", None) or []
+    if ai_fallbacks:
+        sections.append("**AI補完メモ**\n定型処理で進めた場面: " + "、".join(ai_fallbacks))
     body = "\n\n".join(sections)
     while len(body) > 3900 and len(sections) > 1:
         sections.pop(0)

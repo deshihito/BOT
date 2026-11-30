@@ -148,6 +148,8 @@ class JinrouCog(LifecycleMixin, GameLoopMixin, AutoplayMixin, ResultsMixin, comm
 
     async def _process_elo_ratings(self, game, winner_is_wolf: bool):
         """ゲーム結果をもとにEloレーティングを更新"""
+        if getattr(game, "ai_fill", False):
+            return  # AI補完戦はレート対象外（仕様 §3）
         def is_wolf_side(p_id):
             return _is_wolf_side(game, p_id)
 

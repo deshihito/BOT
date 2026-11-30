@@ -18,6 +18,7 @@ import config
 
 from core.game.jinrou.common import *  # noqa: F401,F403 - shared constants/helpers
 from core.game.jinrou.common import _is_wolf_side, uranai_color  # noqa: F401
+from core.game.jinrou import ai_fill as jinrou_ai
 
 logger = logging.getLogger("cogs.jinrou")
 
@@ -27,6 +28,10 @@ class AutoplayMixin:
 
 
     def _member_name(self, game, p_id) -> str:
+        # AI席など guild にいないプレイヤーは参加者リストの名前を使う
+        for p in getattr(game, "players", []):
+            if p.id == p_id:
+                return getattr(p, "display_name", None) or str(p_id)
         guild = getattr(game.game_channel, "guild", None)
         m = guild.get_member(p_id) if guild else None
         return m.display_name if m else str(p_id)
@@ -57,8 +62,11 @@ class AutoplayMixin:
     async def _autoplay_night(self, game):
         """夜のアクションをしなかった人の分を代わりに選ぶ（代打ちがオフのサーバーでは何もしない）。"""
         try:
+            # AI席の行動は ai_fill が担当する。代打ち（d1）とは分離する。
+            # ただし対象の候補には AI席も含める（人間の代打ちが AI席を選べるように）。
             alive_ids = [p.id for p in game.alive_players]
-            wolves = [pid for pid in alive_ids if game.roles.get(pid) in ("人狼", "デカ狼")]
+            wolves = [pid for pid in alive_ids
+                      if game.roles.get(pid) in ("人狼", "デカ狼") and not jinrou_ai.is_ai(game, pid)]
             if wolves and not any(w in game.night_actions for w in wolves):
                 targets = [pid for pid in alive_ids if not _is_wolf_side(game, pid)]
                 if targets:
@@ -70,6 +78,8 @@ class AutoplayMixin:
                     if t_id is not None and wolves[0] not in game.night_actions:
                         game.night_actions[wolves[0]] = t_id
             for pid in alive_ids:
+                if jinrou_ai.is_ai(game, pid):
+                    continue
                 role = game.roles.get(pid)
                 is_wan = role == "ワンころ" and game.day_count == 1
                 if pid in game.night_actions or not (role in self.AUTOPLAY_NIGHT_ROLES or is_wan):
@@ -119,6 +129,8 @@ class AutoplayMixin:
         """投票しなかった生存者の分を代わりに選ぶ（d1 が使えないときはスキップ。オフのサーバーでは何もしない）。"""
         try:
             for p in list(game.alive_players):
+                if jinrou_ai.is_ai(game, p.id):
+                    continue  # AI席の投票は ai_fill が担当する
                 if p.id in game.voted_count:
                     continue
                 legal = [t.id for t in game.alive_players if t.id != p.id]
