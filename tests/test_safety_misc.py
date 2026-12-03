@@ -483,36 +483,22 @@ class JankenPrisonTest(unittest.IsolatedAsyncioTestCase):
 # ---------------------------------------------------------------------------
 # E-9: AI tools の risk 再検証と候補除外
 # ---------------------------------------------------------------------------
-class AIToolsRiskTest(unittest.IsolatedAsyncioTestCase):
+class AIToolsRiskTest(unittest.TestCase):
     def test_candidates_exclude_message_shortcut_blocked(self):
+        # fastooler (AI 代理実行) は撤去済み。候補の除外規則そのものは
+        # action_registry 側の定義として残るため、レジストリから再構成して固定する。
         from core.general import action_registry
-        from core.general.ai_tools import ai_tools_router
-        candidates = ai_tools_router.action_candidates()
+        registry = action_registry.default_registry()
+        candidates = {
+            spec.id
+            for spec in registry.all()
+            if "aitools" in spec.surfaces
+            and spec.risk != "blocked"
+            and spec.id not in action_registry.MESSAGE_SHORTCUT_BLOCKED_IDS
+        }
         for action_id in action_registry.MESSAGE_SHORTCUT_BLOCKED_IDS:
             self.assertNotIn(action_id, candidates)
         self.assertIn("vc:join", candidates)
-
-    async def test_invoke_action_rejects_blocked_and_display_actions(self):
-        from core.general.ai_tools import ai_tools_router
-        bot = types.SimpleNamespace(get_cog=lambda name: None)
-        message = types.SimpleNamespace(
-            author=types.SimpleNamespace(id=45))
-        for item in ({"root": "general", "value": "pay"},
-                     {"root": "general", "value": "status"},
-                     {"root": "general", "value": "money_panel"}):
-            with self.assertRaises(ai_tools_router.AIToolsDecisionError):
-                await ai_tools_router.invoke_action(bot, message, item)
-
-    async def test_invoke_action_still_passes_safe_actions(self):
-        from core.general.ai_tools import ai_tools_router
-        dispatcher = types.SimpleNamespace(execute_shortcut=AsyncMock())
-        bot = types.SimpleNamespace(get_cog=lambda name: dispatcher)
-        message = types.SimpleNamespace(
-            author=types.SimpleNamespace(id=45))
-        item = {"root": "vc", "value": "join", "label": "VC参加", "genre": "VC"}
-        result = await ai_tools_router.invoke_action(bot, message, item)
-        self.assertEqual(result, {})
-        dispatcher.execute_shortcut.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------

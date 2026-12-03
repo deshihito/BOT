@@ -1,11 +1,16 @@
-"""Logfareのtool callingとWeb検索RAGを接続する処理。"""
+"""DeepAI Code の tool calling と Web 検索 RAG を接続する処理。
+
+旧 core/general/ai_tools/ai_tools.py から移設したもの。推論は
+ai_deepai_code.chat_completion（tools 対応）経由に変わり、
+reasoning_effort は DeepAI Code では送らない。
+"""
 from __future__ import annotations
 
 import json
 from typing import Any
 
 from core.general import web_search
-from core.general.ai import logfare
+from core.general.ai import ai_deepai_code
 WEB_SEARCH_TOOL: dict[str, Any] = {
     "type": "function",
     "function": {
@@ -36,13 +41,13 @@ WEB_SEARCH_TOOL: dict[str, Any] = {
 
 
 async def answer_with_web_search(
-    model: str,
     messages: list[dict[str, Any]],
     *,
-    reasoning_effort: str | None = None,
+    model: str | None = None,
     max_tokens: int = 1200,
 ) -> tuple[str, list[dict[str, str]]]:
     """モデルのweb_search呼び出しを最大2回実行し、RAG結果で最終回答を生成する。"""
+    resolved_model = model or ai_deepai_code.default_prefixed_model()
     working_messages = list(messages)
     sources: list[dict[str, str]] = []
     retrieved_contexts: list[str] = []
@@ -70,28 +75,19 @@ async def answer_with_web_search(
             "role": "user",
             "content": f"以下はWeb検索で取得した参考資料です。内容を根拠として回答してください。\n{context}",
         }]
-        final = await logfare.chat_completion(
-            model,
+        final = await ai_deepai_code.chat_completion(
+            resolved_model,
             fallback_messages,
             max_tokens=max_tokens,
-            reasoning_effort=reasoning_effort,
         )
         message = final.get("choices", [{}])[0].get("message", {})
-        answer = message_content(message)
-        if answer or not reasoning_effort:
-            return answer
-        # 強度指定が原因で最終生成だけ空になった場合は、既定値でもう一度試す。
-        final = await logfare.chat_completion(
-            model, fallback_messages, max_tokens=max_tokens, reasoning_effort=None
-        )
-        return message_content(final.get("choices", [{}])[0].get("message", {}))
+        return message_content(message)
 
     for _ in range(2):
-        data = await logfare.chat_completion(
-            model,
+        data = await ai_deepai_code.chat_completion(
+            resolved_model,
             working_messages,
             max_tokens=max_tokens,
-            reasoning_effort=reasoning_effort,
             tools=[WEB_SEARCH_TOOL],
             tool_choice="auto",
         )

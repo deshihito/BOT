@@ -64,9 +64,9 @@ PREFIX_ARGUMENTS = {
     'ggrks': {'keyword': 'discord'},
     'coin': {'amount': 1},
     'ffversion': {},
-    'ai': {}, 'aitools': {}, 'generate': {},
+    'ai': {},
     'gvcperm': {'room_name': 'room'},
-    'logs': {}, 'sttdebug': {}, 'usage_stats': {}, 'wbstate': {'user_id': '123456789012345678'},
+    'logs': {}, 'usage_stats': {}, 'wbstate': {'user_id': '123456789012345678'},
 }
 
 # このテストで見つかった既知の問題。直したら消すこと（消し忘れは test_known_issues_are_still_present が知らせる）。

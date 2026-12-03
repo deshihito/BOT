@@ -1,9 +1,10 @@
-// One Prompter のサーバー側 LLM クライアント（Logfare / OpenAI 互換）。
-// Bot 側 core/general/ai/logfare.py と同じ流儀:
-// - キーは環境変数 LOGFARE_API_KEY / _2 / _3 / LOGFARE_API_KEYS（カンマ区切り）から読む
-// - 切り替えは HTTP 429 のときだけ次のキーへ。それ以外のエラーは即座に失敗させる
-// - キーの値はログにもレスポンスにも絶対に出さない（ログはキー番号のみ）
+// One Prompter のサーバー側 LLM クライアント（DeepAI Code）。
+// Bot 側 core/general/ai/ai_deepai_code.py と同じ DeepAI Code 経由で、
+// 共有クライアントは lib/deepai-code.ts にある（キー・レーン探査・
+// free ティアの実行段ガードはそちらに集約）。
 // API キーが未設定なら呼び出し側がルールベース版にフォールバックする。
+// 「より考える」(think) は DeepAI Code では reasoning_effort を送らないため、
+// 受け取るだけで生成には使わない。
 
 import {
   buildFollowupMessages,
@@ -25,10 +26,9 @@ import {
   type LlmAnswer,
   type LlmQuestion,
 } from "./one-prompter-llm";
+import { deepaiChat, DEEPAI_DEFAULT_MODEL } from "../deepai-code";
 
-export const DEFAULT_MODEL = "gemma-4-26b";
-const DEFAULT_BASE_URL = "https://logfare.ai/v1";
-const REQUEST_TIMEOUT_MS = 30_000;
+export const DEFAULT_MODEL = DEEPAI_DEFAULT_MODEL;
 /**
  * 合成後の自己検証と直しの各呼び出しの上限時間。
  * 下書き生成（既定30秒）と合わせて route の maxDuration=60秒に収まるよう、
@@ -39,122 +39,36 @@ const VERIFY_TIMEOUT_MS = 15_000;
 type Env = Record<string, string | undefined>;
 type FetchImpl = typeof fetch;
 
-/** Bot 側 api_keys() と同じ順序・重複除去でキーを集める。 */
-export function logfareApiKeys(env: Env = process.env): string[] {
-  const candidates: (string | undefined)[] = [env.LOGFARE_API_KEY, env.LOGFARE_API_KEY_2, env.LOGFARE_API_KEY_3];
-  candidates.push(...(env.LOGFARE_API_KEYS ?? "").split(","));
-  const keys: string[] = [];
-  for (const candidate of candidates) {
-    const key = candidate?.trim();
-    if (key && !keys.includes(key)) keys.push(key);
-  }
-  return keys;
-}
-
 export function onePrompterModel(env: Env = process.env): string {
   return env.ONE_PROMPTER_MODEL?.trim() || DEFAULT_MODEL;
 }
 
 /**
- * reasoning_effort の解決。生成モデルは gemma-4-26b 固定で、
- * reasoning "none"（思考オフ）を既定にする。
- * 「より考える」オン（think）のときだけ "high" に上げる（"max" は合成の
- * 連鎖呼び出しで遅延・タイムアウトのリスクが大きいため使わない）。
- * モデル ID 自体は onePrompterModel() が env ONE_PROMPTER_MODEL で差し替え可能。
+ * Chat Completions を1回実行して本文を返す（DeepAI Code 経由）。
+ * think は互換のため受け取るが、DeepAI Code では reasoning_effort を
+ * 送らない。apiKey が渡された場合はそのキーだけを使う。
  */
-export function resolveReasoning(think?: unknown): "none" | "high" {
-  return resolveThink(think) ? "high" : "none";
-}
-
-function logfareBaseUrl(env: Env): string {
-  return (env.LOGFARE_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
-}
-
-export class LogfareHttpError extends Error {
-  status: number;
-  constructor(status: number) {
-    super(`Logfare API error ${status}`);
-    this.status = status;
-  }
-}
-
-function extractContent(data: unknown): string {
-  const choices = (data as { choices?: unknown })?.choices;
-  if (!Array.isArray(choices) || choices.length === 0) return "";
-  const content = (choices[0] as { message?: { content?: unknown } })?.message?.content;
-  if (typeof content === "string") return content.trim();
-  if (Array.isArray(content)) {
-    return content
-      .map((part) =>
-        part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
-          ? (part as { text: string }).text
-          : "",
-      )
-      .join("\n")
-      .trim();
-  }
-  return "";
-}
-
-/**
- * Chat Completions を1回実行して本文を返す。
- * 429 のときだけ次のキーを試す。それ以外の HTTP エラーは即座に投げる。
- */
-export async function logfareChat(
+export async function deepaiChatForOnePrompter(
   messages: ChatMessage[],
   options: {
     maxTokens: number;
     env?: Env;
     fetchImpl?: FetchImpl;
     timeoutMs?: number;
-    /** 「より考える」（思考強度オン）。true のときだけ有効、それ以外はオフに丸める。 */
     think?: unknown;
-    /**
-     * ログインユーザーが登録した自前キー。渡された場合はこのキーだけを使う
-     * （共有キーへの自動フォールバックはしない。失敗はそのまま失敗として返す）。
-     */
     apiKey?: string;
   },
 ): Promise<string> {
   const env = options.env ?? process.env;
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const userKey = options.apiKey?.trim();
-  const keys = userKey ? [userKey] : logfareApiKeys(env);
-  if (keys.length === 0) throw new Error("LOGFARE_API_KEY が設定されていません。");
-  const payload: Record<string, unknown> = {
+  void resolveThink(options.think);
+  return deepaiChat(messages, {
+    maxTokens: options.maxTokens,
+    env,
+    fetchImpl: options.fetchImpl,
+    timeoutMs: options.timeoutMs,
+    apiKey: options.apiKey,
     model: onePrompterModel(env),
-    messages,
-    max_tokens: options.maxTokens,
-    reasoning_effort: resolveReasoning(options.think),
-  };
-  let lastError: unknown = null;
-  for (let i = 0; i < keys.length; i++) {
-    let response: Response;
-    try {
-      response = await fetchImpl(`${logfareBaseUrl(env)}/chat/completions`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${keys[i]}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
-      });
-    } catch (error) {
-      // ネットワークエラー・タイムアウトはキーを替えても直らないので即失敗
-      throw error;
-    }
-    if (response.status === 429) {
-      console.warn(`one-prompter: Logfare key #${i + 1} returned 429, failing over to next key`);
-      lastError = new LogfareHttpError(429);
-      continue;
-    }
-    if (!response.ok) throw new LogfareHttpError(response.status);
-    const content = extractContent(await response.json());
-    if (!content) throw new Error("Logfare API の応答に回答本文がありませんでした。");
-    return content;
-  }
-  throw lastError ?? new Error("Logfare API を利用できませんでした。");
+  });
 }
 
 /** 二択質問を LLM で生成する。形式が崩れたら1回だけ組み直し、それでも駄目なら null。 */
@@ -164,10 +78,10 @@ export async function generateQuestionsWithLlm(
 ): Promise<LlmQuestion[] | null> {
   const count = resolveQuestionCount(deps.count);
   const chatDeps = { env: deps.env, fetchImpl: deps.fetchImpl, think: deps.think, apiKey: deps.apiKey };
-  const first = await logfareChat(buildQuestionsMessages(rough, count), { maxTokens: 1400, ...chatDeps });
+  const first = await deepaiChatForOnePrompter(buildQuestionsMessages(rough, count), { maxTokens: 1400, ...chatDeps });
   const parsed = parseQuestionsJson(first, count);
   if (parsed) return parsed;
-  const second = await logfareChat(buildQuestionsRetryMessages(rough, count), { maxTokens: 1400, ...chatDeps });
+  const second = await deepaiChatForOnePrompter(buildQuestionsRetryMessages(rough, count), { maxTokens: 1400, ...chatDeps });
   return parseQuestionsJson(second, count);
 }
 
@@ -182,10 +96,10 @@ export async function generateFollowupQuestionsWithLlm(
   deps: { env?: Env; fetchImpl?: FetchImpl; think?: unknown; apiKey?: string } = {},
 ): Promise<LlmQuestion[] | null> {
   const asked = answers.map((a) => a.question);
-  const first = await logfareChat(buildFollowupMessages(rough, answers), { maxTokens: 700, ...deps });
+  const first = await deepaiChatForOnePrompter(buildFollowupMessages(rough, answers), { maxTokens: 700, ...deps });
   const parsed = parseFollowupQuestionsJson(first, asked);
   if (parsed) return parsed;
-  const second = await logfareChat(buildFollowupRetryMessages(rough, answers), { maxTokens: 700, ...deps });
+  const second = await deepaiChatForOnePrompter(buildFollowupRetryMessages(rough, answers), { maxTokens: 700, ...deps });
   return parseFollowupQuestionsJson(second, asked);
 }
 
@@ -204,14 +118,14 @@ export async function synthesizeWithLlm(
   // 出力言語モード（不正値は hybrid に丸める）。検証・直しも同じモードで通す。
   const lang = resolvePromptLang(deps.lang);
   const chatDeps = { env: deps.env, fetchImpl: deps.fetchImpl, think: deps.think, apiKey: deps.apiKey };
-  const raw = await logfareChat(buildSynthesizeMessages(rough, answers, lang), { maxTokens: 1800, ...chatDeps });
+  const raw = await deepaiChatForOnePrompter(buildSynthesizeMessages(rough, answers, lang), { maxTokens: 1800, ...chatDeps });
   const draft = cleanSynthesizedPrompt(raw);
   if (!draft) return null;
 
   const verifyDeps = { env: deps.env, fetchImpl: deps.fetchImpl, timeoutMs: VERIFY_TIMEOUT_MS, think: deps.think, apiKey: deps.apiKey };
   let issues: string[] | null;
   try {
-    const verifyRaw = await logfareChat(buildVerifyMessages(rough, answers, draft, lang), { maxTokens: 800, ...verifyDeps });
+    const verifyRaw = await deepaiChatForOnePrompter(buildVerifyMessages(rough, answers, draft, lang), { maxTokens: 800, ...verifyDeps });
     issues = parseVerificationJson(verifyRaw);
   } catch {
     // 検証の呼び出しに失敗したら、下書きをそのまま出す
@@ -220,7 +134,7 @@ export async function synthesizeWithLlm(
   if (!issues || issues.length === 0) return draft;
 
   try {
-    const refinedRaw = await logfareChat(buildRefineMessages(rough, answers, draft, issues, lang), {
+    const refinedRaw = await deepaiChatForOnePrompter(buildRefineMessages(rough, answers, draft, issues, lang), {
       maxTokens: 2400,
       ...verifyDeps,
     });
@@ -244,7 +158,7 @@ export async function reviseWithLlm(
     deps.lang === undefined
       ? buildReviseMessages(prompt, instruction)
       : buildReviseMessages(prompt, instruction, resolvePromptLang(deps.lang));
-  const raw = await logfareChat(messages, {
+  const raw = await deepaiChatForOnePrompter(messages, {
     maxTokens: 2400,
     env: deps.env,
     fetchImpl: deps.fetchImpl,

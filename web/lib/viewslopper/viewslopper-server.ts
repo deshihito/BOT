@@ -1,7 +1,7 @@
 // viewslopper のサーバー側処理（URL取得とLLM診断の呼び出し）。
-// LLM 呼び出し自体は One Prompter の Logfare クライアント（one-prompter-server の
-// logfareChat）をそのまま使う: キー管理・429フェイルオーバー・モデル（gemma-4-26b 固定）は
-// サービス間で共通の流儀に寄せる。ここが持つのは「URLを安全に取りに行く」部分だけ。
+// LLM 呼び出し自体は web 共通の DeepAI Code クライアント（lib/deepai-code）を
+// 使う: キー管理・レーン探査・free ティアのモデル選別はサービス間で共通。
+// ここが持つのは「URLを安全に取りに行く」部分だけ。
 
 import { lookup } from "node:dns/promises";
 import {
@@ -25,7 +25,7 @@ import {
   type PageData,
   type ViewScore,
 } from "./viewslopper";
-import { logfareApiKeys, logfareChat } from "../one-prompter/one-prompter-server";
+import { deepaiApiKeys, deepaiChat, deepaiImageChat } from "../deepai-code";
 
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 2_000_000;
@@ -132,13 +132,13 @@ async function fetchRendered(url: string): Promise<{ title: string; headings: st
  * null を返し、呼び出し側が従来の決定的採点＋診断にフォールバックする。
  */
 export async function assess(page: PageData, heuristic: ViewScore): Promise<ReturnType<typeof composeAssessed> | null> {
-  if (logfareApiKeys().length === 0) return null;
+  if (deepaiApiKeys().length === 0) return null;
   const messages = buildAssessMessages(page, heuristic);
   // 同じページでも実行ごとに点がブレるため、2回並行で採って平均を採用する
   // （片方だけ成功したらその1回分で成立させる）。
   const runOnce = async () => {
     try {
-      const raw = await logfareChat(messages, { maxTokens: 2200 });
+      const raw = await deepaiChat(messages, { maxTokens: 2200 });
       return parseAssessJson(raw);
     } catch {
       return null;
@@ -174,56 +174,15 @@ async function fetchScreenshot(url: string): Promise<{ dataUrl: string; screensh
   };
 }
 
-// 外観採点の vision モデル優先順。LLL の鑑定と同じく、Logfare の公開カタログで
-// 画像入力（chat_vision:true）が実測確認できたモデルだけを並べる。
-const APPEARANCE_MODEL_CHAIN: string[] = ["gemma-4-26b"];
-
-function logfareBaseUrl(): string {
-  return (process.env.LOGFARE_BASE_URL?.trim() || "https://logfare.ai/v1").replace(/\/+$/, "");
-}
-
+// 外観採点の vision は DeepAI Code の目録で画像入力対応が確認できる
+// free モデルから選ぶ（lib/deepai-code の deepaiImageChat）。
 async function visionChat(dataUrl: string, prompt: string): Promise<string | null> {
-  const keys = logfareApiKeys();
-  if (keys.length === 0) return null;
   const override = process.env.VIEWSLOPPER_VISION_MODEL?.trim();
-  const models = [...new Set([...(override ? [override] : []), ...APPEARANCE_MODEL_CHAIN])];
-  for (const model of models) {
-    const payload = {
-      model,
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: prompt },
-            { type: "image_url", image_url: { url: dataUrl } },
-          ],
-        },
-      ],
-      max_tokens: 900,
-    };
-    for (const key of keys) {
-      let response: Response;
-      try {
-        response = await fetch(`${logfareBaseUrl()}/chat/completions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(45_000),
-        });
-      } catch {
-        break; // 通信失敗はモデルを変えても同じなので次のモデルへ
-      }
-      if (response.status === 429) continue; // キー切替は 429 のときだけ（LLL と同じ）
-      if (!response.ok) break;
-      const data = (await response.json().catch(() => null)) as {
-        choices?: { message?: { content?: unknown } }[];
-      } | null;
-      const content = data?.choices?.[0]?.message?.content;
-      if (typeof content === "string" && content.trim()) return content;
-      break;
-    }
-  }
-  return null;
+  return deepaiImageChat(dataUrl, prompt, {
+    maxTokens: 900,
+    timeoutMs: 45_000,
+    modelOverride: override || undefined,
+  });
 }
 
 export type AppearanceOutcome = { result: AppearanceResult; screenshotUrl: string } | null;
@@ -233,7 +192,7 @@ export type AppearanceOutcome = { result: AppearanceResult; screenshotUrl: strin
  * 取得や採点ができなければ null（画面では外観セクションを出さない）。
  */
 export async function assessAppearance(page: PageData): Promise<AppearanceOutcome> {
-  if (logfareApiKeys().length === 0) return null;
+  if (deepaiApiKeys().length === 0) return null;
   try {
     const shot = await fetchScreenshot(page.url);
     if (!shot) return null;
@@ -249,18 +208,18 @@ export async function assessAppearance(page: PageData): Promise<AppearanceOutcom
 }
 
 /**
- * LLM（gemma-4-26b）で診断文を作る。キーがない・失敗・形式崩れのときは
+ * LLM（DeepAI Code）で診断文を作る。キーがない・失敗・形式崩れのときは
  * ルールベース診断に落とす（スコアはどちらでも同じ決定的計算のもの）。
  * LLM 主採点（assess）が成功した場合はこちらは使わない。
  */
 export async function diagnose(page: PageData, score: ViewScore): Promise<{ items: DiagnosisItem[]; llm: boolean }> {
-  if (logfareApiKeys().length === 0) return { items: buildRuleDiagnosis(score), llm: false };
+  if (deepaiApiKeys().length === 0) return { items: buildRuleDiagnosis(score), llm: false };
   try {
-    const raw = await logfareChat(buildDiagnosisMessages(page, score), { maxTokens: 1200 });
+    const raw = await deepaiChat(buildDiagnosisMessages(page, score), { maxTokens: 1200 });
     const items = parseDiagnosisJson(raw);
     if (items) return { items, llm: true };
   } catch (error) {
-    console.error("viewslopper: Logfare call failed", error instanceof Error ? error.message : "unknown error");
+    console.error("viewslopper: DeepAI call failed", error instanceof Error ? error.message : "unknown error");
   }
   return { items: buildRuleDiagnosis(score), llm: false };
 }

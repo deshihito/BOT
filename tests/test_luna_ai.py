@@ -878,10 +878,10 @@ class SlimContextTest(unittest.TestCase):
         self.assertEqual(luna.MEMORY_MAX_CHARS, 3500)
         self.assertEqual(luna.RAG_BUDGET_CHARS, 800)
 
-    def test_integration_model_is_gemma_on_logfare(self):
-        with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "logfare"}, clear=False):
+    def test_integration_model_is_nano_on_sarashina(self):
+        with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "sarashina"}, clear=False):
             os.environ.pop("LUNA_AI_INTEGRATION_MODEL", None)
-            self.assertEqual(luna.integration_model_name(), "gemma-4-26b")
+            self.assertEqual(luna.integration_model_name(), luna.SARASHINA_INTEGRATION_MODEL)
 
     def test_integration_model_falls_back_to_reply_model_on_kiosapi(self):
         with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "kiosapi"}, clear=False):
@@ -958,7 +958,7 @@ class LoadingPlaceholderTest(unittest.IsolatedAsyncioTestCase):
         batch = [types.SimpleNamespace(content="こんにちは", attachments=[])]
 
         async def failing_chat(messages, *, max_tokens, model=None):
-            raise luna.logfare.LogfareHTTPError(503)
+            raise luna.KiosAPIHTTPError(503)
 
         with patch.object(luna, "_client", return_value=None), \
                 patch.object(luna, "_chat_text", failing_chat), \
@@ -979,9 +979,8 @@ class LoggerLevelTest(unittest.TestCase):
 
 
 class ModelSelectionTest(unittest.TestCase):
-    def test_default_model_is_logfare_gemma(self):
-        self.assertEqual(luna.DEFAULT_MODEL, "gemma-4-26b")
-        self.assertEqual(luna.REASONING_EFFORT, "none")
+    def test_default_model_is_kiosapi_gemma(self):
+        self.assertEqual(luna.KIOSAPI_DEFAULT_MODEL, "gemma-4-26b")
 
     def test_default_provider_is_deepai_ember(self):
         self.assertEqual(luna.DEFAULT_PROVIDER, "deepai")
@@ -1048,15 +1047,13 @@ class KiosapiTest(unittest.IsolatedAsyncioTestCase):
 
 class ChatTextTest(unittest.IsolatedAsyncioTestCase):
     async def test_chat_text_accumulates_stream_deltas(self):
-        async def fake_stream(model, messages, *, max_tokens, reasoning_effort=None):
-            self.assertEqual(model, luna.model_name())
+        async def fake_stream(messages, *, max_tokens):
             self.assertEqual(max_tokens, 800)
-            self.assertEqual(reasoning_effort, "none")
             for delta in ("まぁ", "様子見", "かな"):
                 yield delta
 
-        with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "logfare"}), \
-                patch.object(luna.logfare, "chat_stream", fake_stream):
+        with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "kiosapi"}), \
+                patch.object(luna, "_kiosapi_chat_stream", fake_stream):
             text, ttft, total = await luna._chat_text(
                 [{"role": "user", "content": "hi"}], max_tokens=800)
         self.assertEqual(text, "まぁ様子見かな")
@@ -1064,13 +1061,13 @@ class ChatTextTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(total, ttft)
 
     async def test_chat_text_propagates_http_error(self):
-        async def fake_stream(model, messages, *, max_tokens, reasoning_effort=None):
-            raise luna.logfare.LogfareHTTPError(503)
+        async def fake_stream(messages, *, max_tokens):
+            raise luna.KiosAPIHTTPError(503)
             yield ""  # pragma: no cover
 
-        with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "logfare"}), \
-                patch.object(luna.logfare, "chat_stream", fake_stream):
-            with self.assertRaises(luna.logfare.LogfareHTTPError):
+        with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "kiosapi"}), \
+                patch.object(luna, "_kiosapi_chat_stream", fake_stream):
+            with self.assertRaises(luna.KiosAPIHTTPError):
                 await luna._chat_text([{"role": "user", "content": "hi"}], max_tokens=800)
 
 
@@ -1388,8 +1385,11 @@ class DeepaiTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(luna.provider_name(), "deepai")
         with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "unknown-x"}):
             self.assertEqual(luna.provider_name(), "deepai")
+        with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "sarashina"}):
+            self.assertEqual(luna.provider_name(), "sarashina")
         with patch.dict(os.environ, {"LUNA_AI_PROVIDER": "logfare"}):
-            self.assertEqual(luna.provider_name(), "logfare")
+            # 撤去済みプロバイダーは既定の deepai に倒れる。
+            self.assertEqual(luna.provider_name(), "deepai")
 
     def test_default_models_on_deepai(self):
         with self._env():

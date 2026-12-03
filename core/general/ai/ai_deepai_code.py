@@ -29,6 +29,19 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.deepai.org"
 PREFIX = "deepaicode::"
+# !ai の既定モデル。Luna AI / ZetaModoki の既定 (muse-ember) と揃える。
+# 環境変数 DEEPAI_DEFAULT_MODEL で変更できる。
+DEFAULT_MODEL = "muse-ember"
+
+
+def configured_default_model() -> str:
+    """接頭辞なしの既定モデル ID（環境変数で上書き可）。"""
+    return os.getenv("DEEPAI_DEFAULT_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
+def default_prefixed_model() -> str:
+    """ai_preferences に保存する形式 (deepaicode:: 付き) の既定モデル。"""
+    return f"{PREFIX}{configured_default_model()}"
 TIMEOUT = aiohttp.ClientTimeout(total=45)
 USER_AGENT = "AGO-BOT/deepai-code-route"
 MAX_PROMPT_CHARS = 32_000
@@ -343,6 +356,53 @@ async def fetch_theos() -> dict[str, Any] | None:
         status, payload, headers = await _request(session, "GET", "/deepai_code/theos", lane=lane)
         _raise_for_status(status, payload, headers)
     return payload if isinstance(payload, dict) else None
+
+
+async def chat_completion(model_id: str, messages: list[dict[str, Any]], *,
+                          max_tokens: int = 1200, timeout_seconds: float | None = None,
+                          tools: list[dict[str, Any]] | None = None,
+                          tool_choice: str | dict[str, Any] | None = None) -> dict[str, Any]:
+    """Chat Completions の JSON 全体を返す（ツール呼び出し用）。
+
+    上流は OpenAI 互換で tools に対応する（2026-11-26 実測）。本文だけが
+    要る場合は chat() を使うこと。reasoning_effort は DeepAI Code では
+    送らない。
+    """
+    global _lane_version
+    if not api_key():
+        raise DeepAICodeAuthError(
+            "DeepAI CodeのAPIキーが未設定です。Pi の `.env` に `DEEPAI_API_KEY` を設定してください。"
+        )
+    bare = (model_id or "").removeprefix(PREFIX)
+    if not bare:
+        raise DeepAICodeError("DeepAI Codeのモデルが指定されていません。")
+    await _ensure_free_model(bare)
+    shaped = ensure_system_message(list(messages))
+    total_chars = sum(len(str(message.get("content", ""))) for message in shaped)
+    if total_chars > MAX_PROMPT_CHARS:
+        raise DeepAICodeError("DeepAI Codeへ送る内容は32,000文字までです。")
+    payload: dict[str, Any] = {
+        "model": bare, "messages": shaped, "max_tokens": max_tokens, "stream": False,
+    }
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = tool_choice or "auto"
+    timeout = aiohttp.ClientTimeout(total=timeout_seconds) if timeout_seconds else TIMEOUT
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        lane = await _resolve_lane(session)
+        status, data, headers = await _request(
+            session, "POST", "/deepai_code/chat/completions", lane=lane, json=payload
+        )
+        if status == 426:
+            _lane_version = None
+            lane = await _resolve_lane(session)
+            status, data, headers = await _request(
+                session, "POST", "/deepai_code/chat/completions", lane=lane, json=payload
+            )
+    _raise_for_status(status, data, headers)
+    if not isinstance(data, dict):
+        raise DeepAICodeError("DeepAI Codeの応答形式が不正です。")
+    return data
 
 
 async def chat(model_id: str, messages: list[dict[str, Any]], *,

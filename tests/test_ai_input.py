@@ -54,7 +54,7 @@ class AiInputTest(unittest.IsolatedAsyncioTestCase):
             await build_user_content("見て", [attachment], images_supported=False)
 
     def test_image_capability_requires_provider_evidence(self):
-        self.assertTrue(supports_images("logfare", "vision-model", {
+        self.assertTrue(supports_images("kiosapi", "vision-model", {
             "chat_capabilities": {"input_modalities": ["text", "image"]},
         }))
         self.assertTrue(supports_images("apinex", "free/gemini-3.8-flash"))

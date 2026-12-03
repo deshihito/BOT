@@ -12,7 +12,6 @@ from typing import Any
 
 import aiohttp
 
-from core.general.ai import logfare
 logger = logging.getLogger(__name__)
 
 AUTO_MODEL = "ai/auto"
@@ -78,18 +77,16 @@ def routes() -> list[Route]:
         name = raw_name.strip().lower().replace("-", "_")
         if not re.fullmatch(r"[a-z][a-z0-9_]*", name or "") or name in seen:
             continue
+        if name == "logfare":
+            # Logfare は撤去済み。AI_PROVIDER_ORDER に残っていても無視する。
+            continue
         seen.add(name)
         prefix = f"AI_{name.upper()}"
-        if name == "logfare":
-            key = logfare.api_key() or ""
-            model = os.getenv(f"{prefix}_MODEL", "").strip() or logical_model() or logfare.DEFAULT_MODEL
-            base_url = logfare.BASE_URL
-        else:
-            key = (os.getenv(f"{prefix}_API_KEY", "").strip()
-                   or os.getenv(f"{name.upper()}_API_KEY", "").strip())
-            model = os.getenv(f"{prefix}_MODEL", "").strip() or logical_model()
-            base_url = (os.getenv(f"{prefix}_BASE_URL", "").strip()
-                        or BASE_URLS.get(name, ""))
+        key = (os.getenv(f"{prefix}_API_KEY", "").strip()
+               or os.getenv(f"{name.upper()}_API_KEY", "").strip())
+        model = os.getenv(f"{prefix}_MODEL", "").strip() or logical_model()
+        base_url = (os.getenv(f"{prefix}_BASE_URL", "").strip()
+                    or BASE_URLS.get(name, ""))
         if key and model and base_url:
             result.append(Route(name, model, base_url.rstrip("/"), key))
     return result
@@ -293,13 +290,6 @@ def _retry_after(value: str | None) -> float:
 
 async def _call(route: Route, messages: list[dict[str, Any]], max_tokens: int,
                 *, reasoning_effort: str | None = None) -> str:
-    if route.name == "logfare":
-        try:
-            return await logfare.chat(route.model, messages, max_tokens=max_tokens)
-        except logfare.LogfareHTTPError as exc:
-            if exc.status == 429:
-                _cooldown_until[route.name] = time.monotonic() + _retry_after(exc.retry_after)
-            raise
     headers = {"Authorization": f"Bearer {route.api_key}", "Content-Type": "application/json"}
     payload: dict[str, Any] = {
         "model": route.model, "messages": messages, "max_tokens": max_tokens,

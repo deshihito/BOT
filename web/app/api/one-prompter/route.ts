@@ -9,10 +9,10 @@ import {
 import {
   generateFollowupQuestionsWithLlm,
   generateQuestionsWithLlm,
-  logfareApiKeys,
   reviseWithLlm,
   synthesizeWithLlm,
 } from "@/lib/one-prompter/one-prompter-server";
+import { deepaiApiKeys } from "@/lib/deepai-code";
 import { loadUserApiKey } from "@/lib/one-prompter/one-prompter-user-key";
 
 export const runtime = "nodejs";
@@ -27,10 +27,9 @@ export const maxDuration = 60;
 // action=revise: 現在の完成プロンプトを修正指示（200字以内）どおりに書き直す
 // 任意フィールド lang（"ja" | "en" | "hybrid"）は synthesize / revise の出力言語モード。
 // 不正値は hybrid に丸める。questions では使わない（質問は常に日本語）。
-// 生成モデルは gemma-4-26b 固定（サーバー側 onePrompterModel、env で差し替え可）。
-// 任意フィールド think（boolean）は「より考える」= 思考強度のオン。
-// 全 LLM 呼び出しに伝播し、reasoning を "high" に上げる。
-// true 以外（不正値・未指定）はオフに丸める。
+// 生成モデルはサーバー側 onePrompterModel（既定 muse-ember、env で差し替え可）。
+// 任意フィールド think（boolean）は互換のため受け取るが、DeepAI Code では
+// reasoning_effort を送らないため生成には使わない。
 // API キー未設定・LLM失敗時は { fallback: true } を返し、クライアントが
 // ルールベース版（lib/one-prompter/one-prompter.ts）でそのまま続行する。ページは壊れない。
 
@@ -56,7 +55,7 @@ export async function POST(request: Request) {
   // 従来どおり共有キーに倒す。ゲストは常に共有キー。
   const session = getRequestSession(request);
   const userApiKey = session ? await loadUserApiKey(sessionOwnerKey(session)) : null;
-  const hasAnyKey = logfareApiKeys().length > 0 || Boolean(userApiKey);
+  const hasAnyKey = deepaiApiKeys().length > 0 || Boolean(userApiKey);
   const apiKey = userApiKey ?? undefined;
 
   let body: {
@@ -88,7 +87,7 @@ export async function POST(request: Request) {
       if (!revised) return fallback();
       return NextResponse.json({ prompt: revised });
     } catch (error) {
-      console.error("one-prompter: Logfare call failed", error instanceof Error ? error.message : "unknown error");
+      console.error("one-prompter: DeepAI call failed", error instanceof Error ? error.message : "unknown error");
       return fallback();
     }
   }
@@ -130,7 +129,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "入力を確認してください。" }, { status: 400 });
   } catch (error) {
     // プロバイダの応答本文やキーは出さず、失敗したことだけ記録してフォールバックに倒す
-    console.error("one-prompter: Logfare call failed", error instanceof Error ? error.message : "unknown error");
+    console.error("one-prompter: DeepAI call failed", error instanceof Error ? error.message : "unknown error");
     return fallback();
   }
 }

@@ -156,15 +156,37 @@ class ShortcutRootsGenerationTest(unittest.TestCase):
         )
 
 
+def _action_candidates(registry=None):
+    """AI 代理実行の候補をレジストリから作る（旧 ai_tools_router.action_candidates と同じ規則）。
+
+    surfaces に "aitools" を含み risk が "blocked" でなく、
+    MESSAGE_SHORTCUT_BLOCKED_IDS にも入らないアクションだけが候補。
+    """
+    registry = registry or action_registry.default_registry()
+    candidates = {}
+    for spec in registry.all():
+        if "aitools" not in spec.surfaces or spec.risk == "blocked":
+            continue
+        if spec.id in action_registry.MESSAGE_SHORTCUT_BLOCKED_IDS:
+            continue
+        candidates[spec.id.lower()] = {
+            "root": spec.root,
+            "value": spec.value,
+            "label": spec.label,
+            "genre": action_registry.ROOT_LABELS[spec.root],
+            "risk": spec.risk,
+            "params": [],
+        }
+    return candidates
+
+
 class AICandidatesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from core.general.ai_tools import ai_tools_router
-        cls.router = ai_tools_router
-        cls.candidates = ai_tools_router.action_candidates()
+        cls.candidates = _action_candidates()
 
     def test_blocked_actions_are_excluded(self):
-        for key in self.router.BLOCKED_ACTIONS:
+        for key in action_registry.AI_BLOCKED_IDS:
             self.assertNotIn(key, self.candidates)
         for key in ("support:clear", "general:pay",
                     "vc:record_start", "vc:transcribe_start", "general:miq_settings"):
@@ -213,8 +235,8 @@ class ConfirmTierTest(unittest.TestCase):
     }
     BLOCKED_IDS = {
         "general:pay", "general:fujo_register", "general:fujo_freeze",
-        "general:fujo_panic_disable", "general:shortcut_manage", "general:aitools",
-        "general:ai_default", "general:image_default", "general:reasoning_default",
+        "general:fujo_panic_disable", "general:shortcut_manage",
+        "general:ai_default", "general:reasoning_default",
         "general:miq_settings", "general:meme_create", "general:story54",
         "general:fast_html", "general:bg_cutout",
         "general:token_buy", "general:token_sell",
@@ -227,7 +249,7 @@ class ConfirmTierTest(unittest.TestCase):
         # 機能数再編で独立化した入口（元の集約先と同じ方針で blocked）。
         "general:item_sell", "general:starter_claim", "general:daily_bonus_claim",
         "general:craft_commission", "general:miq_refuse", "general:miq_create",
-        "general:ai_chat", "general:ai_generate",
+        "general:ai_chat",
         "general:role_shop_manage", "general:gacha_party",
         # sweep2 GEN-03: 個人設定の変更・履歴消去・借金額を含む個人ステータスも
         # AI 代理実行対象外に統一した。
@@ -240,9 +262,8 @@ class ConfirmTierTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from core.general.ai_tools import ai_tools_router
         cls.registry = action_registry.default_registry()
-        cls.candidates = ai_tools_router.action_candidates()
+        cls.candidates = _action_candidates(cls.registry)
 
     def test_id_sets_match_the_decision(self):
         self.assertEqual(set(action_registry.AI_CONFIRM_IDS), self.CONFIRM_IDS)

@@ -107,6 +107,18 @@ class GenreReorgTest(unittest.TestCase):
         self.assertEqual(g.GENERAL_GENRE_ALIASES["translation"], "custom")
 
 
+def _ai_candidate_ids():
+    from core.general import action_registry
+    registry = action_registry.default_registry()
+    return {
+        spec.id
+        for spec in registry.all()
+        if "aitools" in spec.surfaces
+        and spec.risk != "blocked"
+        and spec.id not in action_registry.MESSAGE_SHORTCUT_BLOCKED_IDS
+    }
+
+
 class RegistryTest(unittest.TestCase):
     def test_story54_registered_under_make_image(self):
         from core.general import action_registry
@@ -127,9 +139,8 @@ class RegistryTest(unittest.TestCase):
 
     def test_story54_blocked_for_ai(self):
         from core.general import action_registry
-        from core.general.ai_tools import ai_tools_router
         self.assertIn("general:story54", action_registry.AI_BLOCKED_IDS)
-        self.assertNotIn("general:story54", ai_tools_router.action_candidates())
+        self.assertNotIn("general:story54", _ai_candidate_ids())
 
 
 if __name__ == "__main__":

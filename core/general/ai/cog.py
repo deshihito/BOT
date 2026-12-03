@@ -12,10 +12,24 @@ from typing import Any
 import discord
 from discord.ext import commands
 
-from core.general.ai import logfare
-from core.general.ai import ai_context, ai_deepai_code, ai_input, ai_latex, ai_omnirush, ai_preferences, ai_provider_router
-from core.general.ai_tools import ai_tools
+from core.general.ai import ai_context, ai_deepai_code, ai_input, ai_latex, ai_omnirush, ai_preferences, ai_provider_router, ai_web_search
 logger = logging.getLogger(__name__)
+
+
+def _resolve_preferred(saved: str | None) -> str:
+    """保存済みモデル設定を解決する。
+
+    接頭辞付き（deepaicode:: / kiosapi:: / apinex:: / numes:: /
+    omnirush::）と自動切替 (ai/auto) はそのまま使う。接頭辞なしの値は
+    旧プロバイダーのモデル ID として保存されたものなので、DeepAI Code
+    の既定モデルへフォールバックする。
+    """
+    preferred = (saved or "").strip()
+    if not preferred:
+        return ai_deepai_code.default_prefixed_model()
+    if preferred == ai_provider_router.AUTO_MODEL or "::" in preferred:
+        return preferred
+    return ai_deepai_code.default_prefixed_model()
 
 
 async def _reply_without_localization(ctx: commands.Context, *args, **kwargs):
@@ -199,7 +213,7 @@ class AICog(commands.Cog):
                 mention_author=False,
             )
         has_images = ai_input.has_image_attachment(attachments)
-        preferred = ai_preferences.get_model(ctx.author.id) or logfare.configured_default_model()
+        preferred = _resolve_preferred(ai_preferences.get_model(ctx.author.id))
         auto = preferred == ai_provider_router.AUTO_MODEL
         kios_model = preferred.partition("kiosapi::")[2] if preferred.startswith("kiosapi::") else None
         apinex_model = preferred.partition("apinex::")[2] if preferred.startswith("apinex::") else None
@@ -208,7 +222,7 @@ class AICog(commands.Cog):
         omnirush_model = preferred if preferred.startswith("omnirush::") else None
         if auto and not ai_provider_router.enabled():
             return await _reply_without_localization(ctx, "AIの自動切替が未設定です。", mention_author=False)
-        if not auto and not kios_model and not apinex_model and not numes_model and not deepaicode_model and not omnirush_model and not logfare.api_key():
+        if not auto and not kios_model and not apinex_model and not numes_model and not omnirush_model and not ai_deepai_code.api_key():
             return await _reply_without_localization(ctx, "AI機能は現在利用できません。", mention_author=False)
 
         sources = []
@@ -254,22 +268,19 @@ class AICog(commands.Cog):
                 model_info = None
                 images_supported = False
             else:
-                model, exact = await logfare.resolve_model(preferred)
-                reasoning_effort = ai_preferences.get_reasoning_effort(ctx.author.id)
-                try:
-                    model_info = next(
-                        (item for item in await logfare.fetch_free_chat_models() if item.get("id") == model),
-                        None,
-                    )
-                except Exception:
-                    model_info = None
-                images_supported = ai_provider_router.supports_images("logfare", model, model_info)
-                if reasoning_effort:
-                    if not model_info or reasoning_effort not in logfare.reasoning_efforts(model_info):
-                        reasoning_effort = None
-            can_use_web_search = bool(
-                model_info and (model_info.get("chat_capabilities") or {}).get("tools") is True
-            )
+                # _resolve_preferred で接頭辞なしは DeepAI 既定へ寄せてあるため、
+                # ここへ来るのは deepaicode:: 経路だけ。
+                model, exact = deepaicode_model, True
+                reasoning_effort = None
+                model_info = None
+                if has_images:
+                    try:
+                        await ai_deepai_code.fetch_models()
+                    except ai_deepai_code.DeepAICodeError:
+                        pass
+                images_supported = ai_deepai_code.supports_images(preferred)
+            # Web検索 (tools) は DeepAI Code 経路でのみ使う。
+            can_use_web_search = bool(deepaicode_model)
             if has_images and not images_supported:
                 return await _reply_without_localization(ctx,
                     ai_input.IMAGE_UNSUPPORTED_MESSAGE,
@@ -290,7 +301,7 @@ class AICog(commands.Cog):
                     return await ai_deepai_code.chat(preferred, msgs)
                 if omnirush_model:
                     return await ai_omnirush.chat(omnirush_model, f"{msgs[0]['content']}\n\n{msgs[1]['content']}")
-                return await logfare.chat(model, msgs)
+                return await ai_deepai_code.chat(preferred, msgs)
 
             async with ctx.typing():
                 # --history 未指定でも、AIが必要と判断したら直近の会話を読み込む
@@ -331,6 +342,10 @@ class AICog(commands.Cog):
                 elif numes_model:
                     routed = await ai_provider_router.chat_with_model("numes", numes_model, messages)
                     answer = routed.text
+                elif deepaicode_model and can_use_web_search:
+                    answer, sources = await ai_web_search.answer_with_web_search(
+                        messages, model=preferred
+                    )
                 elif deepaicode_model:
                     answer = await ai_deepai_code.chat(preferred, messages)
                 elif omnirush_model:
@@ -339,12 +354,8 @@ class AICog(commands.Cog):
                         f"{ai_latex.SYSTEM_HINT}{ai_context.SYSTEM_HINT if context.text else ''}\n\n{user_content}",
                         reasoning_effort=reasoning_effort,
                     )
-                elif can_use_web_search:
-                    answer, sources = await ai_tools.answer_with_web_search(
-                        model, messages, reasoning_effort=reasoning_effort
-                    )
                 else:
-                    answer = await logfare.chat(model, messages, reasoning_effort=reasoning_effort)
+                    answer = await ai_deepai_code.chat(preferred, messages)
         except (ai_input.AttachmentInputError, ai_context.ContextError) as exc:
             return await _reply_without_localization(ctx, str(exc), mention_author=False)
         except (ai_omnirush.OmniRushLoginRequired, ai_omnirush.OmniRushUnavailable):
@@ -419,58 +430,23 @@ class AICog(commands.Cog):
             return await _reply_without_localization(ctx, f"少し待ってから再試行してください（{error.retry_after:.1f}秒）。", mention_author=False)
         logger.exception("!ai command error", exc_info=error)
 
-    @commands.command(name="generate", help="Generate an image with Logfare. Example: !generate cat under a starry sky")
-    @commands.cooldown(1, 15.0, commands.BucketType.user)
-    async def generate(self, ctx: commands.Context, *, prompt: str = ""):
-        prompt = prompt.strip()
-        if not prompt:
-            return await ctx.reply("使い方: `!generate 画像のプロンプト`", mention_author=False)
-        if not logfare.api_key():
-            return await ctx.reply("AI機能は現在利用できません。", mention_author=False)
-
-        preferred = ai_preferences.get_image_model(ctx.author.id)
-        try:
-            model, exact = await logfare.resolve_image_model(preferred)
-            async with ctx.typing():
-                image = await logfare.generate_image(model, prompt)
-        except Exception:
-            logger.exception("!generate request failed: user=%s model=%s", ctx.author.id, preferred)
-            return await ctx.reply("画像生成に失敗しました。モデルの利用条件やプロンプトを確認してください。", mention_author=False)
-
-        notice = "" if exact else f"（指定モデルが見つからないため `{model}` を使用）"
-        file = discord.File(io.BytesIO(image), filename="logfare-generated.png")
-        embed = discord.Embed(title="画像生成", description=notice or None, color=0xE67E22)
-        embed.set_image(url="attachment://logfare-generated.png")
-        embed.set_footer(text=f"モデル: {model}")
-        await ctx.reply(embed=embed, file=file, mention_author=False)
-
-    @generate.error
-    async def generate_error(self, ctx: commands.Context, error: commands.CommandError):
-        if isinstance(error, commands.CommandOnCooldown):
-            return await ctx.reply(f"少し待ってから再試行してください（{error.retry_after:.1f}秒）。", mention_author=False)
-        logger.exception("!generate command error", exc_info=error)
-
     # ------------------------------------------------------------------
-    # /general パネル入口 (general:ai_chat / general:ai_generate)
+    # /general パネル入口 (general:ai_chat)
     #
-    # !ai / !generate の実行部は commands.Context（message 前提）のため
-    # interaction から直接は呼べない。パネル版は「プロンプトのみ・
-    # 添付なし・履歴/リンク読み込みなし・web検索なし」の最小実装として、
-    # モデル解決と応答生成は prefix 版と同一の既存関数
-    # (ai_preferences / logfare.resolve_model / logfare.chat /
-    # ai_provider_router / ai_omnirush / logfare.generate_image) を
-    # そのまま使う（新しい AI 呼び出し経路は作らない）。
+    # !ai の実行部は commands.Context（message 前提）のため interaction
+    # から直接は呼べない。パネル版は「プロンプトのみ・添付なし・
+    # 履歴/リンク読み込みなし・web検索なし」の最小実装として、モデル
+    # 解決と応答生成は prefix 版と同一の既存関数 (ai_preferences /
+    # ai_deepai_code.chat / ai_provider_router / ai_omnirush) をそのまま
+    # 使う（新しい AI 呼び出し経路は作らない）。
     # ------------------------------------------------------------------
 
     async def open_chat(self, interaction: discord.Interaction):
         await interaction.response.send_modal(AiChatPromptModal(self))
 
-    async def open_generate(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(AiGeneratePromptModal(self))
-
     async def panel_chat(self, user_id: int, prompt: str):
         """パネル版 !ai: (embed, file|None) か、エラー時は文面 (str) を返す。"""
-        preferred = ai_preferences.get_model(user_id) or logfare.configured_default_model()
+        preferred = _resolve_preferred(ai_preferences.get_model(user_id))
         auto = preferred == ai_provider_router.AUTO_MODEL
         kios_model = preferred.partition("kiosapi::")[2] if preferred.startswith("kiosapi::") else None
         apinex_model = preferred.partition("apinex::")[2] if preferred.startswith("apinex::") else None
@@ -479,8 +455,8 @@ class AICog(commands.Cog):
         omnirush_model = preferred if preferred.startswith("omnirush::") else None
         if auto and not ai_provider_router.enabled():
             return "AIの自動切替が未設定です。"
-        if not auto and not kios_model and not apinex_model and not numes_model and not deepaicode_model and not omnirush_model and not logfare.api_key():
-            return "Logfareが未設定です。`.env` に `LOGFARE_API_KEY` を設定してください。"
+        if not auto and not kios_model and not apinex_model and not numes_model and not omnirush_model and not ai_deepai_code.api_key():
+            return "DeepAI Codeが未設定です。`.env` に `DEEPAI_API_KEY` を設定してください。"
         routed = None
         model = preferred
         exact = True
@@ -503,18 +479,8 @@ class AICog(commands.Cog):
                 efforts = ai_omnirush.supports_reasoning_efforts(omnirush_model)
                 reasoning_effort = requested_effort if requested_effort in efforts else None
             else:
-                model, exact = await logfare.resolve_model(preferred)
-                reasoning_effort = ai_preferences.get_reasoning_effort(user_id)
-                try:
-                    model_info = next(
-                        (item for item in await logfare.fetch_free_chat_models() if item.get("id") == model),
-                        None,
-                    )
-                except Exception:
-                    model_info = None
-                if reasoning_effort:
-                    if not model_info or reasoning_effort not in logfare.reasoning_efforts(model_info):
-                        reasoning_effort = None
+                # _resolve_preferred で寄せた DeepAI 既定経路。
+                model, exact = deepaicode_model, True
             messages = [
                 {
                     "role": "system",
@@ -548,7 +514,7 @@ class AICog(commands.Cog):
                     reasoning_effort=reasoning_effort,
                 )
             else:
-                answer = await logfare.chat(model, messages, reasoning_effort=reasoning_effort)
+                answer = await ai_deepai_code.chat(preferred, messages)
         except ai_omnirush.OmniRushLoginRequired:
             return "OmniRushが未ログインです。Botと同じLinuxユーザーで `omnirush login` を実行してください。"
         except ai_omnirush.OmniRushUnavailable:
@@ -584,25 +550,6 @@ class AICog(commands.Cog):
             embed.set_image(url="attachment://math.png")
         return embed, file
 
-    async def panel_generate(self, user_id: int, prompt: str):
-        """パネル版 !generate: (embed, file) か、エラー時は文面 (str) を返す。"""
-        if not logfare.api_key():
-            return "Logfareが未設定です。`.env` に `LOGFARE_API_KEY` を設定してください。"
-        preferred = ai_preferences.get_image_model(user_id)
-        try:
-            model, exact = await logfare.resolve_image_model(preferred)
-            image = await logfare.generate_image(model, prompt)
-        except Exception:
-            logger.exception("panel generate failed: user=%s model=%s", user_id, preferred)
-            return "画像生成に失敗しました。モデルの利用条件やプロンプトを確認してください。"
-        notice = "" if exact else f"（指定モデルが見つからないため `{model}` を使用）"
-        file = discord.File(io.BytesIO(image), filename="logfare-generated.png")
-        embed = discord.Embed(title="画像生成", description=notice or None, color=0xE67E22)
-        embed.set_image(url="attachment://logfare-generated.png")
-        embed.set_footer(text=f"モデル: {model}")
-        return embed, file
-
-
 class AiChatPromptModal(discord.ui.Modal, title="AIチャット（!ai）"):
     """!ai へのプロンプトを聞くモーダル（パネル版はプロンプトのみ）。"""
 
@@ -628,31 +575,6 @@ class AiChatPromptModal(discord.ui.Modal, title="AIチャット（!ai）"):
         if file is not None:
             return await interaction.followup.send(embed=embed, file=file)
         return await interaction.followup.send(embed=embed)
-
-
-class AiGeneratePromptModal(discord.ui.Modal, title="AI画像生成（!generate）"):
-    """!generate へのプロンプトを聞くモーダル。"""
-
-    prompt = discord.ui.TextInput(
-        label="画像のプロンプト", style=discord.TextStyle.paragraph,
-        max_length=1000, placeholder="例: 星空の下の猫",
-    )
-
-    def __init__(self, cog: "AICog"):
-        super().__init__()
-        self.cog = cog
-
-    async def on_submit(self, interaction: discord.Interaction):
-        text = (self.prompt.value or "").strip()
-        if not text:
-            return await interaction.response.send_message(
-                "画像のプロンプトを入力してください。", ephemeral=True)
-        await interaction.response.defer(thinking=True)
-        result = await self.cog.panel_generate(interaction.user.id, text)
-        if isinstance(result, str):
-            return await interaction.followup.send(result)
-        embed, file = result
-        return await interaction.followup.send(embed=embed, file=file)
 
 
 async def setup(bot: commands.Bot):

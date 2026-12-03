@@ -21,10 +21,6 @@ class AiProviderRouterTest(unittest.IsolatedAsyncioTestCase):
             self.calls.append(("second", request.headers.get("Authorization"), await request.json()))
             return web.json_response({"choices": [{"message": {"content": "回答"}}]})
 
-        async def logfare_limited(request):
-            self.calls.append(("logfare", request.headers.get("Authorization"), await request.json()))
-            return web.Response(status=429, headers={"Retry-After": "120"}, text="private upstream response")
-
         async def kios_models(request):
             self.calls.append(("kios-models", request.headers.get("Authorization"), None))
             return web.json_response({"object": "list", "data": [
@@ -59,7 +55,6 @@ class AiProviderRouterTest(unittest.IsolatedAsyncioTestCase):
         app = web.Application()
         app.router.add_post("/first/v1/chat/completions", first)
         app.router.add_post("/second/v1/chat/completions", second)
-        app.router.add_post("/logfare/v1/chat/completions", logfare_limited)
         app.router.add_get("/kios/v1/models", kios_models)
         app.router.add_post("/kios/v1/chat/completions", second)
         app.router.add_get("/apinex/v1/models", apinex_models)
@@ -71,7 +66,7 @@ class AiProviderRouterTest(unittest.IsolatedAsyncioTestCase):
         site = web.TCPSite(self.runner, "127.0.0.1", 0)
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
-        self.logfare_url = f"http://127.0.0.1:{port}/logfare/v1"
+        self.base_url = f"http://127.0.0.1:{port}"
         self.env = patch.dict(os.environ, {
             "AI_PROVIDER_ORDER": "first,second",
             "AI_ROUTED_MODEL": "same-model",
@@ -101,20 +96,20 @@ class AiProviderRouterTest(unittest.IsolatedAsyncioTestCase):
         await router.chat(messages)
         self.assertEqual([call[0] for call in self.calls], ["first", "second", "second"])
 
-    async def test_logfare_rate_limit_cools_down_and_logs_safe_status(self):
-        messages = [{"role": "user", "content": "質問"}]
-        with patch.dict(os.environ, {"AI_PROVIDER_ORDER": "logfare,second", "LOGFARE_API_KEY": "secret-key"}), \
-             patch.object(router.logfare, "BASE_URL", self.logfare_url), \
-             self.assertLogs(router.logger, level="WARNING") as logs:
-            first = await router.chat(messages)
-            second = await router.chat(messages)
-        self.assertEqual((first.provider, second.provider), ("second", "second"))
-        self.assertEqual([call[0] for call in self.calls], ["logfare", "second", "second"])
-        self.assertGreater(router._cooldown_until["logfare"], time.monotonic() + 100)
-        self.assertIn("provider=logfare status=429", logs.output[0])
-        self.assertNotIn("secret-key", "\n".join(logs.output))
-        self.assertNotIn("質問", "\n".join(logs.output))
-        self.assertNotIn("private upstream response", "\n".join(logs.output))
+    async def test_removed_provider_in_order_is_ignored(self):
+        # 撤去済みプロバイダー名が AI_PROVIDER_ORDER に残っていても、
+        # キーや URL が揃っていても経路には入らない。
+        with patch.dict(os.environ, {
+            "AI_PROVIDER_ORDER": "logfare,second",
+            "LOGFARE_API_KEY": "secret-key",
+            "AI_LOGFARE_BASE_URL": f"{self.base_url}/removed/v1",
+            "AI_LOGFARE_MODEL": "same-model",
+        }):
+            names = [route.name for route in router.routes()]
+            self.assertEqual(names, ["second"])
+            answer = await router.chat([{"role": "user", "content": "質問"}])
+        self.assertEqual(answer.provider, "second")
+        self.assertEqual([call[0] for call in self.calls], ["second"])
 
     async def test_provider_http_error_logs_status_without_request_data(self):
         messages = [{"role": "user", "content": "private prompt"}]
@@ -134,7 +129,7 @@ class AiProviderRouterTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private prompt", "\n".join(logs.output))
 
     async def test_kiosapi_catalog_and_selected_model(self):
-        base = self.logfare_url.removesuffix("/logfare/v1") + "/kios/v1"
+        base = self.base_url + "/kios/v1"
         with patch.dict(os.environ, {
             "AI_KIOSAPI_BASE_URL": base,
             "AI_KIOSAPI_API_KEY": "kios-secret",
@@ -151,7 +146,7 @@ class AiProviderRouterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls[1][2]["model"], "claude-example")
 
     async def test_apinex_free_catalog_and_reasoning_filter(self):
-        base = self.logfare_url.removesuffix("/logfare/v1") + "/apinex/v1"
+        base = self.base_url + "/apinex/v1"
         with patch.dict(os.environ, {
             "AI_APINEX_BASE_URL": base,
             "AI_APINEX_API_KEY": "apinex-secret",
@@ -185,7 +180,7 @@ class AiProviderRouterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(router.supported_reasoning_efforts("apinex", "free/muse-spark-1.3"), [])
 
     async def test_numes_catalog_and_selected_model(self):
-        base = self.logfare_url.removesuffix("/logfare/v1") + "/numes/api/v1"
+        base = self.base_url + "/numes/api/v1"
         # キー未設定では一覧は空（モデル選択画面に Numes は出ない）。
         self.assertEqual(await router.fetch_numes_models(), [])
         with patch.dict(os.environ, {
@@ -229,7 +224,7 @@ class AiProviderRouterTest(unittest.IsolatedAsyncioTestCase):
             {"pricing": {**zero, "prompt": "not-a-number"}}))
 
     async def test_numes_paid_model_is_blocked_at_execution(self):
-        base = self.logfare_url.removesuffix("/logfare/v1") + "/numes/api/v1"
+        base = self.base_url + "/numes/api/v1"
         with patch.dict(os.environ, {
             "AI_NUMES_BASE_URL": base,
             "NUMES_API_KEY": "numes-secret",
@@ -243,7 +238,7 @@ class AiProviderRouterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item[0] for item in self.calls], ["numes-models"])
 
     async def test_apinex_non_free_model_is_blocked_at_execution(self):
-        base = self.logfare_url.removesuffix("/logfare/v1") + "/apinex/v1"
+        base = self.base_url + "/apinex/v1"
         with patch.dict(os.environ, {
             "AI_APINEX_BASE_URL": base,
             "AI_APINEX_API_KEY": "apinex-secret",

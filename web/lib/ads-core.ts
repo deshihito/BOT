@@ -25,7 +25,7 @@ export type ScreeningVerdict = "suspect" | "clear" | "unknown";
 export type ScreeningCriteria = "spam" | "shop" | "nsfw" | "mismatch";
 
 export type AdScreening = {
-  /** done = clef の判定が取れた / unavailable = 呼び出し失敗（審査には回す） */
+  /** done = 自動スクリーニングの判定が取れた（旧レコード用） / unavailable = 未実施（審査には回す） */
   status: "done" | "unavailable";
   at: string;
   model: string;
@@ -55,7 +55,6 @@ export type AdApplication = {
 
 export const AD_TEXT_MAX = 60;
 export const AD_GLOBAL_APPROVED_LIMIT = 20;
-export const SCREENING_MODEL = "clef";
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 // ---------------------------------------------------------------- 検証
@@ -148,7 +147,7 @@ function normalizeScreening(raw: unknown): AdScreening | null {
   return {
     status: s.status,
     at: typeof s.at === "string" ? s.at : "",
-    model: typeof s.model === "string" ? s.model : SCREENING_MODEL,
+    model: typeof s.model === "string" ? s.model : "",
     verdicts,
     flagged: Object.values(verdicts).includes("suspect"),
   };
@@ -202,7 +201,11 @@ export function isOwnerUser(userId: string | null | undefined, ownerId: string |
   return Boolean(ownerId) && Boolean(userId) && userId === ownerId;
 }
 
-// ---------------------------------------------------------------- スクリーニング（clef）
+// ---------------------------------------------------------------- スクリーニング
+
+// 自動スクリーニングは decision API の提供終了に伴い廃止した。申請は
+// 常に「未実施」レコードで登録され、オーナー審査に回る。AdScreening 型と
+// 正規化は、過去に保存された判定レコードを表示するために残す。
 
 export type ScreeningInput = {
   guildName: string;
@@ -211,98 +214,12 @@ export type ScreeningInput = {
   url: string;
 };
 
-const CRITERIA_INSTRUCTIONS: Record<ScreeningCriteria, { instructions: string; suspect: string }> = {
-  spam: {
-    instructions: "このサーバーがスパム・荒らし目的のサーバーである疑いを判定してください。",
-    suspect: "スパム・荒らし目的の疑いが強い",
-  },
-  shop: {
-    instructions: "このサーバーが物品・サービスの販売を主目的とするショップ系サーバーである疑いを判定してください。",
-    suspect: "販売を主目的とする疑いが強い",
-  },
-  nsfw: {
-    instructions: "このサーバーが過度にNSFWな内容を主とするサーバーである疑いを判定してください。",
-    suspect: "過度なNSFWを主とする疑いが強い",
-  },
-  mismatch: {
-    instructions: "紹介文の内容と、サーバー名などから推測されるサーバーの実態が食い違っている疑いを判定してください。",
-    suspect: "紹介文と実態が食い違う疑いが強い",
-  },
-};
-
-/** Logfare decision API（モデル clef）へ送る state / questions を作る。 */
-export function buildScreeningRequest(input: ScreeningInput): { state: string; questions: Record<string, unknown> } {
-  const state = JSON.stringify({
-    server_name: input.guildName,
-    member_count: input.memberCount,
-    description_text: input.text,
-    invite_url: input.url,
-  });
-  const questions: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(CRITERIA_INSTRUCTIONS) as [ScreeningCriteria, { instructions: string; suspect: string }][]) {
-    questions[key] = {
-      type: "choice",
-      instructions: item.instructions,
-      criteria: {
-        suspect: item.suspect,
-        clear: "そのような疑いは薄い",
-      },
-    };
-  }
-  return { state, questions };
-}
-
-function answerValue(answer: unknown): string | null {
-  if (typeof answer === "string") return answer.trim().toLowerCase();
-  if (typeof answer === "object" && answer !== null) {
-    const a = answer as Record<string, unknown>;
-    for (const key of ["choice", "answer", "value"]) {
-      if (typeof a[key] === "string") return (a[key] as string).trim().toLowerCase();
-    }
-  }
-  return null;
-}
-
-/**
- * decision API の応答を AdScreening に変換する。使える回答が1つも無ければ null
- * （呼び出し側は「スクリーニング未実施」として審査に回す）。
- * 応答の包み方は Bot 側 core/general/ai_tools の解釈に合わせる
- * （result で包まれる場合と answers が直下にある場合の両対応）。
- */
-export function parseScreeningResponse(data: unknown, at: string): AdScreening | null {
-  if (typeof data !== "object" || data === null) return null;
-  const root = data as Record<string, unknown>;
-  if (root.success === false || root.errors) return null;
-  const inner = (typeof root.result === "object" && root.result !== null ? root.result : root) as Record<string, unknown>;
-  const answers = (typeof inner.answers === "object" && inner.answers !== null ? inner.answers : null) as Record<string, unknown> | null;
-  if (!answers) return null;
-  const verdicts = {} as Record<ScreeningCriteria, ScreeningVerdict>;
-  let usable = 0;
-  for (const key of Object.keys(CRITERIA_INSTRUCTIONS) as ScreeningCriteria[]) {
-    const value = answerValue(answers[key]);
-    if (value === "suspect" || value === "clear") {
-      verdicts[key] = value;
-      usable += 1;
-    } else {
-      verdicts[key] = "unknown";
-    }
-  }
-  if (usable === 0) return null;
-  return {
-    status: "done",
-    at,
-    model: SCREENING_MODEL,
-    verdicts,
-    flagged: Object.values(verdicts).includes("suspect"),
-  };
-}
-
-/** スクリーニング未実施を表すレコード（clef 呼び出し失敗時）。 */
+/** スクリーニング未実施を表すレコード。 */
 export function unavailableScreening(at: string): AdScreening {
   return {
     status: "unavailable",
     at,
-    model: SCREENING_MODEL,
+    model: "",
     verdicts: { spam: "unknown", shop: "unknown", nsfw: "unknown", mismatch: "unknown" },
     flagged: false,
   };

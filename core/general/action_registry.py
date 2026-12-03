@@ -11,8 +11,8 @@ AI tools の候補に自動で増えない」というズレが起きていた�
 - 各ルートの登録は、既存の正リスト（GENERAL_ACTIONS / SUPPORT_ACTIONS /
   GAME_ORDER など）から導出するビルダ関数で行う。手書きの複写は増やさない。
 - ``build_shortcut_roots()`` が SHORTCUT_ROOTS と同形状の辞書を生成する。
-- AI tools の候補は ``surfaces`` に "aitools" を含み ``risk != "blocked"``
-  なアクションだけにする（core/ai_tools_router.action_candidates）。
+- AI 代理実行の候補は ``surfaces`` に "aitools" を含み ``risk != "blocked"``
+  なアクションだけにする（候補の定義はこのモジュールの surfaces / risk が正）。
 
 risk の意味（このモジュールでの定義）:
 - "safe": AI tools の代理実行可
@@ -63,8 +63,8 @@ AI_BLOCKED_IDS = frozenset({
     # ガチャはコインを消費する状態変更なので明示操作に限定する。
     "general:gacha",
     "general:fujo_register", "general:fujo_freeze", "general:fujo_panic_disable",
-    "general:shortcut_manage", "general:aitools", "general:ai_default",
-    "general:image_default", "general:reasoning_default",
+    "general:shortcut_manage", "general:ai_default",
+    "general:reasoning_default",
     # オプトアウト設定は個人設定の変更なので ai_default 等と同様に明示操作に限定する。
     "general:optout_settings",
     # 自動翻訳設定は個人設定の変更なので ai_default 等と同様に明示操作に限定する（sweep2 GEN-03）。
@@ -93,8 +93,8 @@ AI_BLOCKED_IDS = frozenset({
     "general:miq_refuse",
     # MIQ本体はモーダル入力＋対象メッセージ前提の対話フローなので対象外。
     "general:miq_create",
-    # !ai / !generate 本体を AI tools 経由で呼ぶのは再帰的になるため対象外。
-    "general:ai_chat", "general:ai_generate",
+    # !ai 本体を AI tools 経由で呼ぶのは再帰的になるため対象外。
+    "general:ai_chat",
     # ロールショップ商品管理は管理者向け設定操作、ガチャ編成は個人設定の
     # 変更なので、明示操作に限定する（gacha 本体が blocked な方針と揃える）。
     "general:role_shop_manage", "general:gacha_party",
@@ -112,7 +112,7 @@ AI_BLOCKED_IDS = frozenset({
 # 登録済みのものは execute_shortcut 側のガードでも止める。
 MESSAGE_SHORTCUT_BLOCKED_IDS = frozenset({
     "general:miq_settings",
-    "general:ai_default", "general:image_default", "general:reasoning_default",
+    "general:ai_default", "general:reasoning_default",
     "general:translation_settings",
     # オプトアウト設定は個人設定パネルなので miq_settings と同様に対象外。
     "general:optout_settings",

@@ -15,7 +15,6 @@ import discord.opus
 from discord.ext import commands
 from discord.ext import voice_recv
 from core.support.legacy import Responder
-from core.general.ai import logfare
 from core.vc import vc_feature_restore
 from core.vc.voice_session import VoiceBusy, get_manager
 from core.vc.voice_recv_patch import patch_voice_recv_client
@@ -182,14 +181,14 @@ class TranscriptionSink(voice_recv.AudioSink):
             )
             future.add_done_callback(self._log_transcription_error)
         except Exception as e:
-            logger.exception("[Logfare transcription error] %s", e)
+            logger.exception("[transcription error] %s", e)
 
     @staticmethod
     def _log_transcription_error(future):
         try:
             future.result()
         except Exception:
-            logger.exception("Logfare 文字起こし処理に失敗しました")
+            logger.exception("文字起こし処理に失敗しました")
 
     def cleanup(self):
         self._running = False

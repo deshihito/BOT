@@ -6,7 +6,7 @@
 - ASR: ``POST /audio/transcriptions``（multipart、16kHz モノラル 16bit WAV、最大60秒）
 - TTS: ``POST /audio/speech``（JSON、非ストリーミング、wav は 24kHz モノラル）
 
-キーは Logfare と同じ複数キー規約で集め、HTTP 429 のときだけ次のキーへ
+キーは複数キー規約で集め、HTTP 429 のときだけ次のキーへ
 切り替える。レート制限は ASR 30 RPM / TTS 6 RPM（契約主体×モデル単位）。
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ class SarashinaHTTPError(RuntimeError):
         super().__init__(f"Sarashina API error {status}")
 
 
-# 予備キーのクールダウン（Logfare と同方式）。429 を返したキーは
+# 予備キーのクールダウン。429 を返したキーは
 # Retry-After（無ければ既定値）の間スキップする。メモリ内のみ。
 DEFAULT_KEY_COOLDOWN_SECONDS = 3600.0
 MAX_KEY_COOLDOWN_SECONDS = 86400.0

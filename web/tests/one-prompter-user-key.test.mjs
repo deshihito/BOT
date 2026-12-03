@@ -111,7 +111,7 @@ test("生成ルートはログイン中ユーザーの自前キーを読み、�
   assert.match(route, /getRequestSession\(request\)/);
   assert.match(route, /loadUserApiKey\(sessionOwnerKey\(session\)\)/);
   // 共有キーも自前キーも無い場合だけフォールバックに倒す
-  assert.match(route, /const hasAnyKey = logfareApiKeys\(\)\.length > 0 \|\| Boolean\(userApiKey\);/);
+  assert.match(route, /const hasAnyKey = deepaiApiKeys\(\)\.length > 0 \|\| Boolean\(userApiKey\);/);
   assert.equal((route.match(/apiKey \}\)/g) || []).length, 4);
 });
 

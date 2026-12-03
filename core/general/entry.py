@@ -30,7 +30,6 @@ from core.general import shortcut_settings as shortcuts
 from core.support import guild_settings
 from core.general import action_registry, action_usage
 from core.general.exp import levelup_card
-from core.general.ai import logfare
 from core.support.usage_stats import usage_stats
 from core.general.ai import ai_omnirush, ai_preferences, ai_provider_router
 from core.game.hub.game_guides import GAME_GUIDES, GAME_ORDER
@@ -340,24 +339,6 @@ class GeneralCog(
             view = TranslationView(interaction.user.id, interaction.guild_id)
             return await interaction.response.send_message(view=as_panel_v2(view))
 
-        if value == "aitools":
-            from core.general.ai_tools import ai_tools_router
-            from cogs.general import _enabled as ai_tools_enabled
-            if not ai_tools_enabled():
-                embed = discord.Embed(title="fastooler", color=0x5865F2)
-                embed.description = "現在停止中です。"
-                return await interaction.response.send_message(view=as_embed_v2(embed))
-            available = ai_tools_router.action_candidates()
-            key_status = "設定済み" if logfare.api_key() else "未設定"
-            embed = discord.Embed(title="fastooler", color=0x5865F2)
-            embed.description = (
-                f"全体有効: `{ai_tools_enabled()}`\n"
-                f"Logfare APIキー: `{key_status}`\n"
-                f"利用可能な安全ツール: `{len(available)}件`\n\n"
-                "BOTにメンションして依頼してください。個人別・機能別の設定はありません。"
-            )
-            return await interaction.response.send_message(view=as_embed_v2(embed))
-
         if value == "reasoning_default":
             await interaction.response.defer(ephemeral=True)
             try:
@@ -372,14 +353,13 @@ class GeneralCog(
                 return await interaction.followup.send(error, ephemeral=True)
             return await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
 
-        if value in {"ai_default", "image_default"}:
+        if value == "ai_default":
             await interaction.response.defer(ephemeral=True)
-            kind = "chat" if value == "ai_default" else "image"
-            view = await AIDefaultView.create(interaction.user.id, kind)
+            view = await AIDefaultView.create(interaction.user.id)
             if view.load_error or not view.models:
                 logger.error(
-                    "Logfare model catalog unavailable: kind=%s user=%s",
-                    kind, interaction.user.id, exc_info=view.load_error,
+                    "AI model catalog unavailable: user=%s",
+                    interaction.user.id, exc_info=view.load_error,
                 )
                 return await interaction.followup.send(
                     "モデル一覧を取得できませんでした。時間をおいて再試行してください。",
@@ -387,13 +367,11 @@ class GeneralCog(
                 )
             return await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
 
-        if value in {"ai_chat", "ai_generate"}:
+        if value == "ai_chat":
             ai_cog = self.bot.get_cog("AICog")
             if ai_cog is None:
                 return await self._safe_respond(interaction, "AI機能が読み込まれていません。")
-            if value == "ai_chat":
-                return await ai_cog.open_chat(interaction)
-            return await ai_cog.open_generate(interaction)
+            return await ai_cog.open_chat(interaction)
 
         if value == "shortcut_manage":
             view = ShortcutManagerView(self, interaction.guild_id, interaction.user.id)

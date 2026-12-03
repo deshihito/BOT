@@ -12,12 +12,6 @@
     ]
   },
   {
-    "text": "Logfareで画像を生成します。例: !generate 星空の下の猫",
-    "locations": [
-      "cogs/ai.py:177"
-    ]
-  },
-  {
     "text": "（指定モデルがfree一覧にないため `",
     "locations": [
       "cogs/ai.py:140"
@@ -80,13 +74,6 @@
     "text": "AIの自動切替が未設定です。",
     "locations": [
       "cogs/ai.py:33"
-    ]
-  },
-  {
-    "text": "Logfareが未設定です。`.env` に `LOGFARE_API_KEY` を設定してください。",
-    "locations": [
-      "cogs/ai.py:35",
-      "cogs/ai.py:184"
     ]
   },
   {
@@ -192,12 +179,6 @@
     ]
   },
   {
-    "text": "Logfare Clefを使ったAI toolsのツール呼び出し。",
-    "locations": [
-      "cogs/ai_tools.py:1"
-    ]
-  },
-  {
     "text": "Bot投稿ではinteraction/reply/明示mention、最後に単独VC参加者から人間を特定する。",
     "locations": [
       "cogs/ai_tools.py:21"
@@ -239,13 +220,6 @@
     ]
   },
   {
-    "text": "`\nLogfare APIキー: `",
-    "locations": [
-      "cogs/ai_tools.py:83",
-      "cogs/general.py:1250"
-    ]
-  },
-  {
     "text": "`\nモデル: `clef`\n実行可能な安全ツール: `",
     "locations": [
       "cogs/ai_tools.py:84"
@@ -267,12 +241,6 @@
     "text": "AI toolsは呼び出し元の人間を特定できませんでした。人間をメンションするか、VCに人間が一人だけいる状態で依頼してください。",
     "locations": [
       "cogs/ai_tools.py:102"
-    ]
-  },
-  {
-    "text": "AI toolsを実行できません。運用環境に `LOGFARE_API_KEY` が設定されていません。",
-    "locations": [
-      "cogs/ai_tools.py:107"
     ]
   },
   {
@@ -7757,33 +7725,9 @@
     ]
   },
   {
-    "text": "Logfare・KiosAPI・APInex Free・OmniRush CLIのチャット",
-    "locations": [
-      "cogs/general.py:1121"
-    ]
-  },
-  {
-    "text": "Logfareの画像生成",
-    "locations": [
-      "cogs/general.py:1121"
-    ]
-  },
-  {
     "text": "自動切替を選ぶと設定済みのAPIを順に使います。",
     "locations": [
       "cogs/general.py:1122"
-    ]
-  },
-  {
-    "text": "画像入力は対応モデルのみ利用できます。APInexはFreeモデルのみ表示します。OmniRushはBot実行ユーザーのログインと共有日次枠を使い、質問を同サービスへ送信します（[プライバシー](https://omnirush.ai/privacy)）。Logfareの一部モデルはトレーニング利用への同意が必要です。",
-    "locations": [
-      "cogs/general.py:1123"
-    ]
-  },
-  {
-    "text": "Logfareのモデル一覧を取得できませんでした",
-    "locations": [
-      "cogs/general.py:1285"
     ]
   },
   {
@@ -18561,12 +18505,6 @@
     ]
   },
   {
-    "text": "`!sttdebug [モデル名]` 直近の文字起こし音声（またはWAV添付）を、言語指定の8パターンでLogfareに送って結果を比べる。",
-    "locations": [
-      "cogs/sio_transcription.py:616"
-    ]
-  },
-  {
     "text": "失敗しても必ず何か返す（以前は無言になるだけだった）。",
     "locations": [
       "cogs/sio_transcription.py:681"
@@ -18576,12 +18514,6 @@
     "text": "文字起こしデバッグコマンド !sttdebug を登録しました",
     "locations": [
       "cogs/sio_transcription.py:471"
-    ]
-  },
-  {
-    "text": "Logfareの音声認識モデル候補を取得できませんでした",
-    "locations": [
-      "cogs/sio_transcription.py:667"
     ]
   },
   {
@@ -18621,12 +18553,6 @@
     ]
   },
   {
-    "text": "Logfare 文字起こし処理に失敗しました",
-    "locations": [
-      "cogs/sio_transcription.py:452"
-    ]
-  },
-  {
     "text": "添付ファイル `",
     "locations": [
       "cogs/sio_transcription.py:622"
@@ -18655,12 +18581,6 @@
     "text": "（16bitではないので音量は計測しません）",
     "locations": [
       "cogs/sio_transcription.py:647"
-    ]
-  },
-  {
-    "text": "Logfareの音声認識モデル候補: ",
-    "locations": [
-      "cogs/sio_transcription.py:665"
     ]
   },
   {
@@ -18730,12 +18650,6 @@
     ]
   },
   {
-    "text": "<:failed:1490986584676368535> `LOGFARE_API_KEY` が設定されていないため、文字起こしを開始できません。",
-    "locations": [
-      "cogs/sio_transcription.py:512"
-    ]
-  },
-  {
     "text": "⚠️ 先にボイスチャンネルに参加してから実行してください。",
     "locations": [
       "cogs/sio_transcription.py:516"
@@ -18745,24 +18659,6 @@
     "text": "⚠️ 既に文字起こしが実行中です。",
     "locations": [
       "cogs/sio_transcription.py:520"
-    ]
-  },
-  {
-    "text": "Logfare: 認識結果が空でした (user=%s)",
-    "locations": [
-      "cogs/sio_transcription.py:568"
-    ]
-  },
-  {
-    "text": "** で Logfare ",
-    "locations": [
-      "cogs/sio_transcription.py:603"
-    ]
-  },
-  {
-    "text": " による文字起こしを開始しました。\n音声は無音区間ごとにLogfareへ送信され、結果を ",
-    "locations": [
-      "cogs/sio_transcription.py:603"
     ]
   },
   {
@@ -18799,12 +18695,6 @@
     "text": "\n停止コマンド: `/voice のパネルから文字起こし停止`",
     "locations": [
       "cogs/sio_transcription.py:499"
-    ]
-  },
-  {
-    "text": "Logfareの文字起こしモデルが利用できません。モデルのトレーニング利用へのオプトインと、APIキーの利用権限を確認してください。",
-    "locations": [
-      "cogs/sio_transcription.py:562"
     ]
   },
   {
@@ -27659,12 +27549,6 @@
     ]
   },
   {
-    "text": "Logfareのtool callingとWeb検索RAGを接続する処理。",
-    "locations": [
-      "core/ai_tools.py:1"
-    ]
-  },
-  {
     "text": "モデルのweb_search呼び出しを最大2回実行し、RAG結果で最終回答を生成する。",
     "locations": [
       "core/ai_tools.py:45"
@@ -27713,12 +27597,6 @@
     ]
   },
   {
-    "text": "Logfare Clefで既存BOT機能を判断・実行するAI tools処理。",
-    "locations": [
-      "core/ai_tools_router.py:1"
-    ]
-  },
-  {
     "text": "危険な操作を除き、AI toolsが選択可能な全機能を候補化する。",
     "locations": [
       "core/ai_tools_router.py:36"
@@ -27734,12 +27612,6 @@
     "text": "適切な機能がない、引数不足、または安全に判断できない場合",
     "locations": [
       "core/ai_tools_router.py:74"
-    ]
-  },
-  {
-    "text": "Logfare decision APIが判定に失敗しました。",
-    "locations": [
-      "core/ai_tools_router.py:51"
     ]
   },
   {
@@ -27794,24 +27666,6 @@
     "text": "Clefが許可されていない機能を選択しました。",
     "locations": [
       "core/ai_tools_router.py:109"
-    ]
-  },
-  {
-    "text": "Logfare APIキーが無効です。運用環境のLOGFARE_API_KEYを確認してください。",
-    "locations": [
-      "core/ai_tools_router.py:115"
-    ]
-  },
-  {
-    "text": "LogfareがClef利用を拒否しました。APIキーの利用権限とClefのトレーニング利用オプトインを確認してください。",
-    "locations": [
-      "core/ai_tools_router.py:118"
-    ]
-  },
-  {
-    "text": "Logfare decision APIがHTTP ",
-    "locations": [
-      "core/ai_tools_router.py:121"
     ]
   },
   {
@@ -29569,208 +29423,6 @@
     "text": "返信する。``want_message`` のときは送ったメッセージを返す（あとで編集するため）。",
     "locations": [
       "core/legacy.py:61"
-    ]
-  },
-  {
-    "text": "Logfare の OpenAI 互換 API クライアント。",
-    "locations": [
-      "core/logfare.py:1"
-    ]
-  },
-  {
-    "text": "環境変数に入れた JSON オブジェクト（例: {\"detect_language\": \"true\"}）を {str: str} で返す。",
-    "locations": [
-      "core/logfare.py:27"
-    ]
-  },
-  {
-    "text": "モデルが明示的に公開している思考強度だけを返す。",
-    "locations": [
-      "core/logfare.py:74"
-    ]
-  },
-  {
-    "text": "Logfare の公開カタログから、free利用枠のチャットモデルを返す。\n\n    Premium表示のモデルも料金は無料だが、``requires_training_optin`` が\n    true の場合はLogfare側でトレーニング利用への同意が必要になる。\n    ",
-    "locations": [
-      "core/logfare.py:83"
-    ]
-  },
-  {
-    "text": "画像生成に対応するLogfareモデルを公開カタログから返す。",
-    "locations": [
-      "core/logfare.py:97"
-    ]
-  },
-  {
-    "text": "指定モデルを使えるか確認し、使えなければ auto にフォールバックする。",
-    "locations": [
-      "core/logfare.py:124"
-    ]
-  },
-  {
-    "text": "Chat Completions を実行し、回答本文だけを返す。",
-    "locations": [
-      "core/logfare.py:143"
-    ]
-  },
-  {
-    "text": "Chat CompletionsのJSON全体を返す（ツール呼び出し用）。",
-    "locations": [
-      "core/logfare.py:171"
-    ]
-  },
-  {
-    "text": "応答から認識テキストを取り出す。OpenAI互換 {\"text\": ...} が基本で、Deepgram系（{\"result\": {\"results\": {\"channels\": ...}}} の包み形式を含む）も拾う。\n\n    認識結果が空 (text が null など) の場合は \"\" を返し、どの形にも当てはまらないときだけ None。\n    ",
-    "locations": [
-      "core/logfare.py:203"
-    ]
-  },
-  {
-    "text": "Logfare の音声認識 endpoint を呼び、認識テキストを返す。\n\n    言語などの追加パラメータが 400/422 で拒否された場合だけ、何も足さずにもう一度送る。\n    ",
-    "locations": [
-      "core/logfare.py:247"
-    ]
-  },
-  {
-    "text": "Logfare decision-model endpointへSystem One形式の判断を送る。",
-    "locations": [
-      "core/logfare.py:299"
-    ]
-  },
-  {
-    "text": "画像生成結果をPNG/JPEG等のバイト列として返す。",
-    "locations": [
-      "core/logfare.py:322"
-    ]
-  },
-  {
-    "text": "Logfare の公開カタログから、音声認識に使えそうなモデルIDを返す。\n\n    endpoints に audio/transcriptions があるものを優先し、無ければ名前から推測した候補を返す。\n    ",
-    "locations": [
-      "core/logfare.py:372"
-    ]
-  },
-  {
-    "text": "同じ音声を複数の言語指定で送り、[(パターン名, 認識結果またはエラー内容)] を返す。\n\n    model を省略すると TRANSCRIPTION_MODEL を使う。\n    ",
-    "locations": [
-      "core/logfare.py:389"
-    ]
-  },
-  {
-    "text": "WAVファイルを probe_transcription_languages に通して、結果を表示する（CLI用）。",
-    "locations": [
-      "core/logfare.py:432"
-    ]
-  },
-  {
-    "text": "指定なし",
-    "locations": [
-      "core/logfare.py:360"
-    ]
-  },
-  {
-    "text": "LOGFARE_API_KEY が設定されていません。",
-    "locations": [
-      "core/logfare.py:174",
-      "core/logfare.py:253",
-      "core/logfare.py:302",
-      "core/logfare.py:325",
-      "core/logfare.py:396"
-    ]
-  },
-  {
-    "text": "Logfare APIの応答形式が不正です。",
-    "locations": [
-      "core/logfare.py:198"
-    ]
-  },
-  {
-    "text": "Logfare 音声認識の応答に text がありません。応答の先頭: %s",
-    "locations": [
-      "core/logfare.py:287"
-    ]
-  },
-  {
-    "text": "Logfare 音声認識 API の応答に文字起こし結果がありませんでした。",
-    "locations": [
-      "core/logfare.py:288"
-    ]
-  },
-  {
-    "text": "Logfare decision APIの応答形式が不正です。",
-    "locations": [
-      "core/logfare.py:317"
-    ]
-  },
-  {
-    "text": "音声: ",
-    "locations": [
-      "core/logfare.py:435"
-    ]
-  },
-  {
-    "text": " bytes) / モデル: ",
-    "locations": [
-      "core/logfare.py:435"
-    ]
-  },
-  {
-    "text": "使い方: python -m core.logfare 日本語を話したWAV.wav",
-    "locations": [
-      "core/logfare.py:444"
-    ]
-  },
-  {
-    "text": "%s が JSON として読めないので無視します",
-    "locations": [
-      "core/logfare.py:34"
-    ]
-  },
-  {
-    "text": "Logfare API の応答に回答本文がありませんでした。",
-    "locations": [
-      "core/logfare.py:153"
-    ]
-  },
-  {
-    "text": "Logfare画像APIの応答に画像データがありませんでした。",
-    "locations": [
-      "core/logfare.py:347"
-    ]
-  },
-  {
-    "text": "Logfare API の応答をJSONとして解釈できませんでした。",
-    "locations": [
-      "core/logfare.py:196"
-    ]
-  },
-  {
-    "text": "Logfare decision API の応答をJSONとして解釈できませんでした。",
-    "locations": [
-      "core/logfare.py:315"
-    ]
-  },
-  {
-    "text": "Logfare画像APIの応答をJSONとして解釈できませんでした。",
-    "locations": [
-      "core/logfare.py:339"
-    ]
-  },
-  {
-    "text": "Logfare が追加パラメータ (language=%s, fields=%s, query=%s) を受け付けませんでした (HTTP %s)。指定なしで再送します",
-    "locations": [
-      "core/logfare.py:273"
-    ]
-  },
-  {
-    "text": "(空) 応答: ",
-    "locations": [
-      "core/logfare.py:426"
-    ]
-  },
-  {
-    "text": "通信エラー: ",
-    "locations": [
-      "core/logfare.py:417"
     ]
   },
   {

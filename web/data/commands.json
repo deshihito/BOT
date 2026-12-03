@@ -213,46 +213,6 @@
       "guide": null
     },
     {
-      "name": "aitools",
-      "kind": "prefix",
-      "category": "fun",
-      "summary": "Check the status of fastooler",
-      "usage": "!aitools [action=status]",
-      "options": [
-        {
-          "name": "action",
-          "type": "string",
-          "required": false,
-          "description": ""
-        }
-      ],
-      "permissions": [],
-      "guild_only": false,
-      "aliases": [],
-      "hidden": true,
-      "guide": null
-    },
-    {
-      "name": "generate",
-      "kind": "prefix",
-      "category": "fun",
-      "summary": "Generate an image with Logfare. Example: !generate cat under a starry sky",
-      "usage": "!generate [prompt]",
-      "options": [
-        {
-          "name": "prompt",
-          "type": "string",
-          "required": false,
-          "description": ""
-        }
-      ],
-      "permissions": [],
-      "guild_only": false,
-      "aliases": [],
-      "hidden": true,
-      "guide": null
-    },
-    {
       "name": "ggrks",
       "kind": "prefix",
       "category": "fun",
@@ -370,26 +330,6 @@
         "bot_admin"
       ],
       "guild_only": false,
-      "aliases": [],
-      "hidden": true,
-      "guide": null
-    },
-    {
-      "name": "sttdebug",
-      "kind": "prefix",
-      "category": "admin",
-      "summary": "文字起こしのデバッグ情報を表示します",
-      "usage": "!sttdebug [model]",
-      "options": [
-        {
-          "name": "model",
-          "type": "string",
-          "required": false,
-          "description": ""
-        }
-      ],
-      "permissions": [],
-      "guild_only": true,
       "aliases": [],
       "hidden": true,
       "guide": null
