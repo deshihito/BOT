@@ -31,7 +31,8 @@ GAME_NAME = "AI TRPG"
 
 
 # ----------------------------------------------------------------------
-# キャラ作成（職業・興味技能の選択 → モーダルで名前と背景）
+# キャラ作成（能力値ロール＋振り直し → 職業・興味技能 → 名前/背景
+#             → 詳細シートで確認してから保存）
 # ----------------------------------------------------------------------
 
 class _CharacterNameModal(discord.ui.Modal, title="キャラクター作成"):
@@ -47,6 +48,36 @@ class _CharacterNameModal(discord.ui.Modal, title="キャラクター作成"):
         await self._view.finish(interaction, str(self.name_input), str(self.background_input))
 
 
+class _CharacterConfirmView(discord.ui.View):
+    """作成ドラフトの確認。保存ボタンで初めて store に書く。"""
+
+    def __init__(self, user_id: int, character: dict):
+        super().__init__(timeout=600)
+        self.user_id = user_id
+        self.character = character
+
+        save_button = discord.ui.Button(label="保存する", style=discord.ButtonStyle.primary)
+        save_button.callback = self._on_save
+        self.add_item(save_button)
+        cancel_button = discord.ui.Button(label="やめる", style=discord.ButtonStyle.secondary)
+        cancel_button.callback = self._on_cancel
+        self.add_item(cancel_button)
+
+    async def _on_save(self, interaction: discord.Interaction):
+        if interaction.user.id != self.user_id:
+            return await interaction.response.send_message("本人のシートだけ保存できます。", ephemeral=True)
+        get_store().put(self.user_id, self.character)
+        await interaction.response.edit_message(
+            content="保存しました。\n" + system.sheet_text(self.character), view=None)
+        self.stop()
+
+    async def _on_cancel(self, interaction: discord.Interaction):
+        if interaction.user.id != self.user_id:
+            return await interaction.response.send_message("本人のシートだけ操作できます。", ephemeral=True)
+        await interaction.response.edit_message(content="保存をやめました。", view=None)
+        self.stop()
+
+
 class _CharacterCreateView(discord.ui.View):
     def __init__(self, cog: "TrpgCog", user_id: int, pack: dict):
         super().__init__(timeout=600)
@@ -55,6 +86,9 @@ class _CharacterCreateView(discord.ui.View):
         self.pack = pack
         self.occupation: str | None = None
         self.interests: list[str] = []
+        rng = getattr(cog, "rng", None)
+        self.abilities: dict[str, int] = system.roll_abilities(rng)
+        self.rerolls_left: int = system.MAX_REROLLS
 
         occupation_select = discord.ui.Select(
             placeholder="職業を選ぶ",
@@ -72,34 +106,192 @@ class _CharacterCreateView(discord.ui.View):
         interest_select.callback = self._on_interests
         self.add_item(interest_select)
 
+        self.reroll_button = discord.ui.Button(
+            label=f"能力値を振り直す（残り{self.rerolls_left}回）",
+            style=discord.ButtonStyle.secondary)
+        self.reroll_button.callback = self._on_reroll
+        self.add_item(self.reroll_button)
+
         create_button = discord.ui.Button(label="名前を決めて作成", style=discord.ButtonStyle.primary)
         create_button.callback = self._on_create
         self.add_item(create_button)
 
+    def preview_text(self) -> str:
+        hp = system.max_hp_for(self.abilities)
+        dodge = system.dodge_for(self.abilities)
+        line = f"能力: {system.abilities_text(self.abilities)}\nHP {hp}　回避 {dodge}"
+        if self.pack.get("mental"):
+            line += f"　精神 {self.abilities.get('精神', 0)}"
+        return line
+
+    async def _check_owner(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.user_id:
+            return True
+        await interaction.response.send_message("本人のシートだけ作れます。", ephemeral=True)
+        return False
+
     async def _on_occupation(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
         self.occupation = interaction.data["values"][0]  # type: ignore[index]
         await interaction.response.defer()
 
     async def _on_interests(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
         self.interests = list(interaction.data["values"])  # type: ignore[index]
         await interaction.response.defer()
 
+    async def _on_reroll(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        if self.rerolls_left <= 0:
+            return await interaction.response.send_message("振り直しはもう使えません。", ephemeral=True)
+        self.abilities = system.roll_abilities(getattr(self.cog, "rng", None))
+        self.rerolls_left -= 1
+        if self.rerolls_left <= 0:
+            self.reroll_button.label = "振り直し済み"
+            self.reroll_button.disabled = True
+        else:
+            self.reroll_button.label = f"能力値を振り直す（残り{self.rerolls_left}回）"
+        await interaction.response.edit_message(content=self.preview_text(), view=self)
+
     async def _on_create(self, interaction: discord.Interaction):
-        if interaction.user.id != self.user_id:
-            return await interaction.response.send_message("本人のシートだけ作れます。", ephemeral=True)
+        if not await self._check_owner(interaction):
+            return
         if not self.occupation:
             return await interaction.response.send_message("先に職業を選んでください。", ephemeral=True)
         await interaction.response.send_modal(_CharacterNameModal(self))
 
     async def finish(self, interaction: discord.Interaction, name: str, background: str):
-        character = system.create_character(
+        draft = system.create_character(
             name=name, occupation=self.occupation or "", background=background,
-            pack=self.pack, interest_skills=self.interests)
-        get_store().put(self.user_id, character)
+            pack=self.pack, interest_skills=self.interests, abilities=self.abilities)
+        view = _CharacterConfirmView(self.user_id, draft)
         await interaction.response.send_message(
-            view=GamePanelView("キャラシート", system.sheet_text(character)),
-            ephemeral=True)
+            content=system.full_sheet_text(draft), view=view, ephemeral=True)
         self.stop()
+
+
+# ----------------------------------------------------------------------
+# シート管理（募集パネルから: 見る / 編集 / 作り直し / 削除）
+# ----------------------------------------------------------------------
+
+class _CharacterEditModal(discord.ui.Modal, title="名前・背景を編集"):
+    def __init__(self, view: "_CharacterManageView"):
+        super().__init__()
+        self._view = view
+        character = view.character or {}
+        self.name_input = discord.ui.TextInput(
+            label="名前", max_length=32, default=str(character.get("name", "")))
+        self.add_item(self.name_input)
+        self.background_input = discord.ui.TextInput(
+            label="背景（任意）", style=discord.TextStyle.paragraph, required=False,
+            max_length=200, default=str(character.get("background", "")))
+        self.add_item(self.background_input)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await self._view.apply_edit(
+            interaction, str(self.name_input), str(self.background_input))
+
+
+class _CharacterDeleteConfirmView(discord.ui.View):
+    def __init__(self, user_id: int, pack: dict):
+        super().__init__(timeout=300)
+        self.user_id = user_id
+        self.pack = pack
+
+        delete_button = discord.ui.Button(label="削除する", style=discord.ButtonStyle.danger)
+        delete_button.callback = self._on_delete
+        self.add_item(delete_button)
+        cancel_button = discord.ui.Button(label="やめる", style=discord.ButtonStyle.secondary)
+        cancel_button.callback = self._on_cancel
+        self.add_item(cancel_button)
+
+    async def _on_delete(self, interaction: discord.Interaction):
+        if interaction.user.id != self.user_id:
+            return await interaction.response.send_message("本人のシートだけ削除できます。", ephemeral=True)
+        deleted = get_store().delete(self.user_id, self.pack["id"])
+        await interaction.response.edit_message(
+            content="削除しました。" if deleted else "シートはすでにありません。", view=None)
+        self.stop()
+
+    async def _on_cancel(self, interaction: discord.Interaction):
+        if interaction.user.id != self.user_id:
+            return await interaction.response.send_message("本人のシートだけ操作できます。", ephemeral=True)
+        await interaction.response.edit_message(content="削除をやめました。", view=None)
+        self.stop()
+
+
+class _CharacterManageView(discord.ui.View):
+    """募集テーマ1つ分のシート管理（本人 ephemeral）。"""
+
+    def __init__(self, cog: "TrpgCog", user_id: int, pack: dict):
+        super().__init__(timeout=600)
+        self.cog = cog
+        self.user_id = user_id
+        self.pack = pack
+        self.character: dict | None = get_store().get(user_id, pack["id"])
+
+        if self.character is None:
+            create_button = discord.ui.Button(label="作成する", style=discord.ButtonStyle.primary)
+            create_button.callback = self._on_create
+            self.add_item(create_button)
+        else:
+            edit_button = discord.ui.Button(label="名前・背景を編集", style=discord.ButtonStyle.secondary)
+            edit_button.callback = self._on_edit
+            self.add_item(edit_button)
+            recreate_button = discord.ui.Button(label="作り直す", style=discord.ButtonStyle.primary)
+            recreate_button.callback = self._on_create
+            self.add_item(recreate_button)
+            delete_button = discord.ui.Button(label="削除する", style=discord.ButtonStyle.danger)
+            delete_button.callback = self._on_delete
+            self.add_item(delete_button)
+
+    def body_text(self) -> str:
+        if self.character is None:
+            return f"「{self.pack['name']}」のキャラクターはまだありません。"
+        return system.full_sheet_text(self.character)
+
+    async def _check_owner(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.user_id:
+            return True
+        await interaction.response.send_message("本人のシートだけ操作できます。", ephemeral=True)
+        return False
+
+    async def _on_create(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        view = _CharacterCreateView(self.cog, self.user_id, self.pack)
+        await interaction.response.send_message(
+            content=view.preview_text(), view=view, ephemeral=True)
+
+    async def _on_edit(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        if self.character is None:
+            return await interaction.response.send_message("シートがありません。", ephemeral=True)
+        await interaction.response.send_modal(_CharacterEditModal(self))
+
+    async def _on_delete(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        if self.character is None:
+            return await interaction.response.send_message("シートがありません。", ephemeral=True)
+        view = _CharacterDeleteConfirmView(self.user_id, self.pack)
+        await interaction.response.send_message(
+            content=f"「{self.character['name']}」を削除しますか？", view=view, ephemeral=True)
+
+    async def apply_edit(self, interaction: discord.Interaction, name: str, background: str):
+        character = get_store().get(self.user_id, self.pack["id"])
+        if character is None:
+            return await interaction.response.send_message("シートがありません。", ephemeral=True)
+        character["name"] = name.strip()[:32] or character["name"]
+        character["background"] = background[:200]
+        get_store().put(self.user_id, character)
+        self.character = character
+        await interaction.response.send_message(
+            content="編集しました。\n" + system.full_sheet_text(character), ephemeral=True)
 
 
 # ----------------------------------------------------------------------
@@ -138,7 +330,8 @@ class TrpgCog(commands.Cog):
             if get_store().get(inter.user.id, pack["id"]) is None:
                 view = _CharacterCreateView(self, inter.user.id, pack)
                 return await inter.response.send_message(
-                    f"まず「{pack['name']}」のキャラクターを作ってください。作り終わったらもう一度「参加する」を押してください。",
+                    f"まず「{pack['name']}」のキャラクターを作ってください。作り終わったらもう一度「参加する」を押してください。\n\n"
+                    + view.preview_text(),
                     view=view, ephemeral=True)
             if inter.user.id not in lobby["players"]:
                 if len(lobby["players"]) >= MAX_PLAYERS:
@@ -165,20 +358,28 @@ class TrpgCog(commands.Cog):
             placeholder="テーマを選ぶ",
             options=[discord.SelectOption(label=PACKS[pid]["name"], value=pid) for pid in PACK_ORDER],
         )
+        async def on_sheet(inter: discord.Interaction):
+            pack = get_pack(lobby["pack_id"])
+            view = _CharacterManageView(self, inter.user.id, pack)
+            await inter.response.send_message(
+                content=view.body_text(), view=view, ephemeral=True)
+
         pack_select.callback = on_pack
         join_btn = discord.ui.Button(label="参加する", style=discord.ButtonStyle.success)
         join_btn.callback = on_join
+        sheet_btn = discord.ui.Button(label="キャラ作成・シート", style=discord.ButtonStyle.secondary)
+        sheet_btn.callback = on_sheet
         start_btn = discord.ui.Button(label="開始する（ホスト）", style=discord.ButtonStyle.primary)
         start_btn.callback = on_start
         panel.add_row(pack_select)
-        panel.add_row(join_btn, start_btn)
+        panel.add_row(join_btn, sheet_btn, start_btn)
         await interaction.response.send_message(view=panel)
 
     def _lobby_body(self, lobby: dict) -> str:
         pack = get_pack(lobby["pack_id"])
         players = " ".join(f"<@{uid}>" for uid in lobby["players"])
         return (f"テーマ: **{pack['name']}**\n"
-                f"AIがGMを務めるTRPGです。参加にはテーマごとのキャラクターが必要です（参加ボタンから作成できます）。\n"
+                f"AIがGMを務めるTRPGです。参加にはテーマごとのキャラクターが必要です（「キャラ作成・シート」から作成できます）。\n"
                 f"参加者（{len(lobby['players'])}/{MAX_PLAYERS}名）: {players}")
 
     def _lobby_panel(self, lobby: dict) -> GamePanelView:
@@ -331,7 +532,7 @@ class TrpgCog(commands.Cog):
         character = session.character_of(interaction.user.id)
         body = session.party_status_text()
         if character is not None:
-            body += "\n\n" + system.sheet_text(character)
+            body += "\n\n" + system.full_sheet_text(character)
         await interaction.response.send_message(view=GamePanelView("状態", body), ephemeral=True)
 
     async def _on_end(self, interaction: discord.Interaction):

@@ -56,6 +56,34 @@ class CharacterTest(unittest.TestCase):
         self.assertEqual(set(abilities), set(system.ABILITIES))
         self.assertTrue(all(15 <= v <= 90 and v % 5 == 0 for v in abilities.values()))
 
+    def test_create_character_uses_given_abilities_as_is(self):
+        # 振り直し経路の基礎: 作成ビューがロールした能力値をそのまま渡す。
+        pack = get_pack("modern_horror")
+        given = {"筋力": 70, "敏捷": 65, "体力": 60, "知力": 55, "精神": 80, "魅力": 45}
+        character = system.create_character(
+            name="レン", occupation="看護師", background="", pack=pack,
+            abilities=given)
+        self.assertEqual(character["abilities"], given)
+        self.assertEqual(character["max_hp"], 60 // 5 + 10)
+        self.assertEqual(character["dodge"], 65 // 2)
+        self.assertEqual(character["max_mental"], 80)
+
+    def test_full_sheet_text_includes_all_skills(self):
+        pack = get_pack("fantasy")
+        character = system.create_character(
+            name="アレン", occupation="戦士", background="村育ち", pack=pack,
+            abilities={name: 50 for name in system.ABILITIES})
+        text = system.full_sheet_text(character)
+        for skill, value in character["skills"].items():
+            self.assertIn(f"{skill}{value}", text)
+        for ability in system.ABILITIES:
+            self.assertIn(ability, text)
+        self.assertIn("村育ち", text)
+        self.assertIn("たいまつ", text)
+        # 群見出しが付く
+        self.assertIn("知覚", text)
+        self.assertIn("身体・戦闘", text)
+
 
 class PackTest(unittest.TestCase):
     def test_packs_shape(self):
@@ -184,6 +212,25 @@ class StoreTest(unittest.TestCase):
             reloaded = CharacterStore(Path(tmp) / "chars.json")
             self.assertEqual(reloaded.get(111, "modern_mystery")["name"], "A")
             self.assertIsNone(reloaded.get(111, "fantasy"))
+
+    def test_delete_roundtrip(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "chars.json"
+            store = CharacterStore(path)
+            pack = get_pack("modern_mystery")
+            character = system.create_character(
+                name="A", occupation="探偵", background="", pack=pack,
+                abilities={name: 50 for name in system.ABILITIES})
+            self.assertFalse(store.delete(111, "modern_mystery"))
+            store.put(111, character)
+            self.assertTrue(store.delete(111, "modern_mystery"))
+            self.assertIsNone(store.get(111, "modern_mystery"))
+            self.assertFalse(store.delete(111, "modern_mystery"))
+            # 永続化先からも消えている
+            self.assertIsNone(CharacterStore(path).get(111, "modern_mystery"))
 
 
 if __name__ == "__main__":
