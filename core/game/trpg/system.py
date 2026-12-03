@@ -152,6 +152,41 @@ def create_character(
     return character
 
 
+def abilities_text(abilities: dict) -> str:
+    """能力値を ABILITIES の順で1行に並べる。"""
+    return " ".join(f"{name}{abilities.get(name, 0)}" for name in ABILITIES)
+
+
+def full_sheet_text(character: dict) -> str:
+    """キャラシートの詳細テキスト（全技能を群ごとに表示）。"""
+    # 群はパック適用後の技能表から引く（パック追加技能の群も正しく出す）。
+    # packs は system を import しないが、循環を避けて遅延 import にする。
+    from core.game.trpg.packs import get_pack
+
+    table = skill_table_for_pack(get_pack(character.get("pack_id", "")))
+    groups: dict[str, list[tuple[str, int]]] = {}
+    group_of: dict[str, str] = {name: group for name, (group, _base) in table.items()}
+    for skill, value in character["skills"].items():
+        group = group_of.get(skill, "その他")
+        groups.setdefault(group, []).append((skill, value))
+    lines = [
+        f"**{character['name']}**（{character['occupation']}）",
+        f"HP {character['hp']}/{character['max_hp']}　回避 {character['dodge']}",
+    ]
+    if "mental" in character:
+        lines.append(f"精神 {character['mental']}/{character['max_mental']}")
+    lines.append(f"能力: {abilities_text(character['abilities'])}")
+    lines.append("技能:")
+    for group, skills in groups.items():
+        joined = " ".join(f"{name}{value}" for name, value in skills)
+        lines.append(f"　{group}: {joined}")
+    if character.get("items"):
+        lines.append("所持品: " + "、".join(character["items"]))
+    if character.get("background"):
+        lines.append(f"背景: {character['background']}")
+    return "\n".join(lines)
+
+
 def sheet_text(character: dict) -> str:
     """キャラシートの要約テキスト（パネル表示用）。"""
     abilities = " ".join(f"{k}{v}" for k, v in character["abilities"].items())
