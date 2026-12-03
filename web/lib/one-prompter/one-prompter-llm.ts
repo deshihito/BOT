@@ -55,8 +55,8 @@ export function resolvePromptLang(value: unknown): PromptLang {
 
 /**
  * API の think フィールドを検証する。true のときだけオン、それ以外（不正値・未指定）はオフに丸める。
- * 生成モデルは gemma-4-26b 固定（サーバー側 onePrompterModel）で、reasoning の出し分けは
- * サーバー側（one-prompter-server.ts の resolveReasoning）が担う。
+ * 生成モデルはサーバー側 onePrompterModel（既定 muse-ember）。
+ * DeepAI Code では reasoning_effort を送らないため、think は入力検証のみ。
  */
 export function resolveThink(value: unknown): boolean {
   return value === true;

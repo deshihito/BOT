@@ -19,7 +19,6 @@ from discord.ext import commands
 from discord.ext import voice_recv
 
 from core.support.legacy import Responder
-from core.general.ai import logfare
 from core.vc import vc_feature_restore
 from core.vc.voice_session import VoiceBusy, get_manager
 from core.vc.voice_recv_patch import patch_voice_recv_client
@@ -39,7 +38,7 @@ logger = logging.getLogger("cogs.sio_transcription")
 # 定数設定
 # ============================================================
 DISCORD_SAMPLE_RATE = 48000  # Discord 音声 (48kHz)
-TRANSCRIPTION_SAMPLE_RATE = 16000  # Logfareへ送る音声 (16kHz)
+TRANSCRIPTION_SAMPLE_RATE = 16000  # 文字起こしへ送る音声 (16kHz)
 CHANNELS = 2
 SAMPLE_WIDTH = 2
 FRAME_SIZE = CHANNELS * SAMPLE_WIDTH
@@ -72,7 +71,7 @@ MAX_GAP_FILL_SEC = 1.0
 # 小さい声を持ち上げる（ピークがこの割合になるまで、最大 MAX_GAIN 倍）
 TARGET_PEAK = 0.9
 MAX_GAIN = 8.0
-# 環境変数にディレクトリを入れると、Logfareへ送った音声をWAVで保存する（原因調査用）
+# 環境変数にディレクトリを入れると、文字起こしへ送った音声をWAVで保存する（原因調査用）
 DEBUG_DUMP_DIR = os.environ.get("STT_DEBUG_DIR")
 
 FRAME_SEC = 0.02  # Discord の Opus 1フレーム

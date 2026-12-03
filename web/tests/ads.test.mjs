@@ -1,4 +1,5 @@
-// lib/ads-core.ts の純粋ロジック（検証・上限・状態遷移・スクリーニング解釈）を確かめる
+// lib/ads-core.ts の純粋ロジック（検証・上限・状態遷移）を確かめる。
+// AI スクリーニングは decision API の提供終了で廃止され、常に未実施になる。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -121,42 +122,6 @@ test("isOwnerUser は OWNER_DISCORD_ID 一致のときだけ true（未設定な
 });
 
 // ---------------------------------------------------------- スクリーニング
-
-test("buildScreeningRequest は4観点の choice 質問と state を作る", () => {
-  const { state, questions } = m.buildScreeningRequest({
-    guildName: "対象鯖", memberCount: 42, text: "紹介文", url: "https://discord.gg/example",
-  });
-  assert.deepEqual(JSON.parse(state), {
-    server_name: "対象鯖", member_count: 42,
-    description_text: "紹介文", invite_url: "https://discord.gg/example",
-  });
-  assert.deepEqual(Object.keys(questions).sort(), ["mismatch", "nsfw", "shop", "spam"]);
-  for (const q of Object.values(questions)) {
-    assert.equal(q.type, "choice");
-    assert.ok(q.criteria.suspect && q.criteria.clear);
-  }
-});
-
-test("parseScreeningResponse は answers の包み方の違いを吸収し、suspect で flagged にする", () => {
-  const at = new Date(NOW).toISOString();
-  const flat = m.parseScreeningResponse(
-    { answers: { spam: "suspect", shop: "clear", nsfw: "clear", mismatch: "clear" } }, at);
-  assert.equal(flat.flagged, true);
-  assert.equal(flat.verdicts.spam, "suspect");
-
-  const wrapped = m.parseScreeningResponse(
-    { success: true, result: { answers: { spam: { choice: "clear" }, shop: { choice: "clear" }, nsfw: { choice: "clear" }, mismatch: { choice: "suspect" } } } }, at);
-  assert.equal(wrapped.flagged, true);
-  assert.equal(wrapped.verdicts.mismatch, "suspect");
-
-  const clean = m.parseScreeningResponse(
-    { answers: { spam: "clear", shop: "clear", nsfw: "clear", mismatch: "clear" } }, at);
-  assert.equal(clean.flagged, false);
-
-  assert.equal(m.parseScreeningResponse({ success: false }, at), null);
-  assert.equal(m.parseScreeningResponse({ answers: { spam: "maybe" } }, at), null);
-  assert.equal(m.parseScreeningResponse("text", at), null);
-});
 
 test("unavailableScreening は未実施として全観点 unknown になる", () => {
   const s = m.unavailableScreening(new Date(NOW).toISOString());

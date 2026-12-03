@@ -19,7 +19,7 @@ class ReadyBot:
 def completed_future(coroutine, loop):
     coroutine.close()
     future = Future()
-    future.set_result(CoderReply(text="answer", provider="logfare", model="logfare/auto"))
+    future.set_result(CoderReply(text="answer", provider="ago-code", model="main"))
     return future
 
 
@@ -56,4 +56,4 @@ def test_coder_endpoint_runs_on_bot_loop(monkeypatch):
         response = client.post("/internal/coder/run", headers=signed_headers(secret, body), data=body)
 
     assert response.status_code == 200
-    assert response.json == {"answer": "answer", "provider": "logfare", "model": "logfare/auto"}
+    assert response.json == {"answer": "answer", "provider": "ago-code", "model": "main"}

@@ -11,7 +11,7 @@
 // そのままクライアントへ返す（snapshotFor 相当の秘匿は不要）。
 import { createHash, randomBytes } from "node:crypto";
 import { isBotApiConfigured, kvGet, tableSelect, tableUpsert } from "../bot-api";
-import { logfareApiKeys } from "../one-prompter/one-prompter-server";
+import { deepaiApiKeys, deepaiImageChat } from "../deepai-code";
 import {
   ACHIEVEMENTS,
   ALL_TRAIT_KINDS,
@@ -138,8 +138,7 @@ const BATTLES_NAMESPACE = "lll_battles";
 const LUMEN_EXCHANGE_COST = 50;
 const LUMEN_EXCHANGE_SHARDS = 5;
 const MAX_IMAGE_DATA_URL_LENGTH = 400_000;
-const LOGFARE_TIMEOUT_MS = 30_000;
-const DEFAULT_LLL_MODEL = "gemma-4-26b";
+const AI_TIMEOUT_MS = 30_000;
 
 // 仕様書（lll-spec-2026-11-10 §4.1）の報酬表。LADDER_TIERS の項目から
 // 報酬フィールドが読み取れない場合のフォールバックとしてだけ使う。
@@ -467,28 +466,6 @@ export async function getProfile(token: string): Promise<LllProfile | null> {
 
 // --- スカウト（鑑定） ---
 
-function logfareBaseUrl(): string {
-  return (process.env.LOGFARE_BASE_URL?.trim() || "https://logfare.ai/v1").replace(/\/+$/, "");
-}
-
-function extractChatContent(data: unknown): string {
-  const choices = (data as { choices?: unknown })?.choices;
-  if (!Array.isArray(choices) || choices.length === 0) return "";
-  const content = (choices[0] as { message?: { content?: unknown } })?.message?.content;
-  if (typeof content === "string") return content.trim();
-  if (Array.isArray(content)) {
-    return content
-      .map((part) =>
-        part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
-          ? (part as { text: string }).text
-          : "",
-      )
-      .join("\n")
-      .trim();
-  }
-  return "";
-}
-
 const APPRAISE_WORDS_PROMPT = [
   "あなたは画像からトレーディングカードの「言葉」だけを作るアシスタントです。",
   "添付画像を見て、そのモチーフ・色・質感からカードの名前と文章を考えてください。",
@@ -498,117 +475,53 @@ const APPRAISE_WORDS_PROMPT = [
 ].join("\n");
 
 /**
- * Logfare（OpenAI 互換 chat/completions、画像入力）でカードの言葉だけを
- * 生成する。キーが無い・失敗・検証 NG のときは null を返し、呼び出し側が
- * 決定的フォールバック生成に倒す。キー切替は HTTP 429 のときだけ。
+ * DeepAI Code（画像入力対応の free モデル）でカードの言葉だけを生成する。
+ * キーが無い・失敗・検証 NG のときは null を返し、呼び出し側が決定的
+ * フォールバック生成に倒す。鑑定モデルは目録で画像入力対応が確認できる
+ * モデルから選ぶ（env LLL_MODEL で上書き可）。
  */
-/**
- * 鑑定モデル。Logfare の他プロバイダが終了したため、画像入力
- * 対応（chat_vision:true）が確認できる gemma-4-26b に一本化した
- * （2026-11-21 に GET /v1/models で実測して選定）。
- */
-const APPRAISE_MODEL_CHAIN: string[] = [DEFAULT_LLL_MODEL];
-
-export async function appraiseWordsWithLogfare(imageDataUrl: string): Promise<AiWords | null> {
-  const keys = logfareApiKeys();
-  if (keys.length === 0) return null;
-  // 失敗理由は必ずログに残す（キーや応答本文は出さない）。
-  const override = process.env.LLL_MODEL?.trim();
-  const models = [...new Set([...(override ? [override] : []), ...APPRAISE_MODEL_CHAIN])];
-  for (let index = 0; index < models.length; index++) {
-    const model = models[index];
-    const words = await appraiseWordsWithModel(imageDataUrl, keys, model, APPRAISE_WORDS_PROMPT);
-    if (words) return words;
-    // 形式崩れの可能性があるため、短い上限を再強調したプロンプトでもう一度だけ試す。
-    // 再試行は先頭候補だけに絞り、候補全体を回る場合の待ち時間を抑える。
-    if (index === 0) {
-      const retry = await appraiseWordsWithModel(
-        imageDataUrl,
-        keys,
-        model,
-        APPRAISE_WORDS_PROMPT + "\n重要: name は12文字以内、flavor は40文字以内、技名と特性名は10文字以内に短くしてください。",
-      );
-      if (retry) return retry;
-    }
-  }
-  return null;
+export async function appraiseWordsWithDeepAI(imageDataUrl: string): Promise<AiWords | null> {
+  if (deepaiApiKeys().length === 0) return null;
+  const override = process.env.LLL_MODEL?.trim() || undefined;
+  const first = await appraiseWordsOnce(imageDataUrl, APPRAISE_WORDS_PROMPT, override);
+  if (first) return first;
+  // 形式崩れの可能性があるため、短い上限を再強調したプロンプトでもう一度だけ試す。
+  return appraiseWordsOnce(
+    imageDataUrl,
+    APPRAISE_WORDS_PROMPT + "\n重要: name は12文字以内、flavor は40文字以内、技名と特性名は10文字以内に短くしてください。",
+    override,
+  );
 }
 
-async function appraiseWordsWithModel(
+async function appraiseWordsOnce(
   imageDataUrl: string,
-  keys: string[],
-  model: string,
   prompt: string,
+  modelOverride: string | undefined,
 ): Promise<AiWords | null> {
-  const payload = {
-    model,
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: prompt },
-          { type: "image_url", image_url: { url: imageDataUrl } },
-        ],
-      },
-    ],
-    max_tokens: 500,
-  };
-  for (let i = 0; i < keys.length; i++) {
-    let response: Response;
-    try {
-      response = await fetch(`${logfareBaseUrl()}/chat/completions`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${keys[i]}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(LOGFARE_TIMEOUT_MS),
-      });
-    } catch (error) {
-      // ネットワークエラー・タイムアウトはキーを替えても直らないので諦める
-      console.warn(`lll: Logfare appraise request failed (model=${model}): ${error instanceof Error ? error.message : "unknown"}`);
-      return null;
-    }
-    if (response.status === 429) {
-      console.warn(`lll: Logfare key #${i + 1} returned 429, failing over to next key`);
-      continue;
-    }
-    if (!response.ok) {
-      console.warn(`lll: Logfare appraise failed (model=${model}, status=${response.status})`);
-      return null;
-    }
-    let content: string;
-    try {
-      content = extractChatContent(await response.json());
-    } catch {
-      console.warn(`lll: Logfare appraise response was not JSON (model=${model})`);
-      return null;
-    }
-    if (!content) {
-      console.warn(`lll: Logfare appraise returned empty content (model=${model})`);
-      return null;
-    }
-    const jsonMatch = content.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      console.warn(`lll: Logfare appraise content had no JSON object (model=${model}, length=${content.length})`);
-      return null;
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(jsonMatch[0]);
-    } catch {
-      console.warn(`lll: Logfare appraise JSON parse failed (model=${model})`);
-      return null;
-    }
-    const words = validateAiWords(parsed);
-    if (!words) {
-      console.warn(`lll: Logfare appraise words failed validation (model=${model})`);
-      return null;
-    }
-    return words;
+  const content = await deepaiImageChat(imageDataUrl, prompt, {
+    maxTokens: 500,
+    timeoutMs: AI_TIMEOUT_MS,
+    modelOverride,
+  });
+  if (!content) return null;
+  const jsonMatch = content.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    console.warn(`lll: DeepAI appraise content had no JSON object (length=${content.length})`);
+    return null;
   }
-  return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonMatch[0]);
+  } catch {
+    console.warn("lll: DeepAI appraise JSON parse failed");
+    return null;
+  }
+  const words = validateAiWords(parsed);
+  if (!words) {
+    console.warn("lll: DeepAI appraise words failed validation");
+    return null;
+  }
+  return words;
 }
 
 function duplicateShardsFor(tier: LllTier): number {
@@ -670,7 +583,7 @@ export async function appraise(
 
     let aiUsed = false;
     let words: AiWords;
-    const aiWords = await appraiseWordsWithLogfare(imageDataUrl);
+    const aiWords = await appraiseWordsWithDeepAI(imageDataUrl);
     if (aiWords) {
       words = aiWords;
       aiUsed = true;

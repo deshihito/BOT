@@ -320,12 +320,15 @@ class DeepAICodeAsyncTest(unittest.IsolatedAsyncioTestCase):
                               message=SimpleNamespace(reference=None, attachments=[]),
                               typing=lambda: Typing(), reply=AsyncMock())
         with patch.object(ai.ai_preferences, "get_model", return_value="deepaicode::glm-5.3-flash"), \
-             patch.object(ai.logfare, "api_key", return_value=None), \
              patch.object(ai.ai_deepai_code, "chat", new_callable=AsyncMock,
-                          return_value="DeepAI Codeの回答") as chat:
+                          return_value='{"history": false}') as chat, \
+             patch.object(ai.ai_web_search, "answer_with_web_search", new_callable=AsyncMock,
+                          return_value=("DeepAI Codeの回答", [])) as search:
             await ai.AICog.ai.callback(ai.AICog(None), ctx, prompt="質問")
-        # 履歴判定 (ask_plain) + 本回答の2回。
-        self.assertEqual(chat.await_count, 2)
+        # 履歴判定 (ask_plain) は通常 chat、本回答は Web検索経路 (DeepAI tools)。
+        self.assertEqual(chat.await_count, 1)
+        self.assertEqual(search.await_count, 1)
+        self.assertEqual(search.await_args.kwargs["model"], "deepaicode::glm-5.3-flash")
         embed = ctx.reply.await_args.kwargs["embed"]
         self.assertEqual(embed.description, "DeepAI Codeの回答")
         self.assertIn("DeepAI Code", embed.footer.text)
@@ -341,8 +344,9 @@ class DeepAICodeAsyncTest(unittest.IsolatedAsyncioTestCase):
         )
         with patch.object(ai.ai_preferences, "get_model",
                           return_value="deepaicode::claude-opus-5-5"), \
-             patch.object(ai.logfare, "api_key", return_value=None), \
              patch.object(ai.ai_deepai_code, "chat", new_callable=AsyncMock,
+                          return_value='{"history": false}'), \
+             patch.object(ai.ai_web_search, "answer_with_web_search", new_callable=AsyncMock,
                           side_effect=error):
             await ai.AICog.ai.callback(ai.AICog(None), ctx, prompt="質問")
         message = ctx.reply.await_args.args[0]
@@ -354,8 +358,6 @@ class DeepAICodeAsyncTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(general.ai_preferences, "ensure_loaded", new_callable=AsyncMock), \
              patch.object(general.ai_preferences, "get_model", return_value=None), \
              patch.object(general.ai_provider_router, "enabled", return_value=False), \
-             patch.object(general.logfare, "fetch_free_chat_models", new_callable=AsyncMock,
-                          return_value=[]), \
              patch.object(general.ai_provider_router, "fetch_kiosapi_models", new_callable=AsyncMock,
                           return_value=[]), \
              patch.object(general.ai_provider_router, "fetch_apinex_free_models", new_callable=AsyncMock,

@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "total": 259,
+  "total": 256,
   "counts": {
-    "general": 76,
+    "general": 73,
     "vc": 47,
     "game": 49,
     "support": 86,
@@ -426,21 +426,9 @@
               "description": ""
             },
             {
-              "id": "general:aitools",
-              "value": "aitools",
-              "title": "fastooler稼働状態",
-              "description": ""
-            },
-            {
               "id": "general:ai_default",
               "value": "ai_default",
               "title": "チャットAIモデルを設定",
-              "description": ""
-            },
-            {
-              "id": "general:image_default",
-              "value": "image_default",
-              "title": "画像生成AIモデルを設定",
               "description": ""
             },
             {
@@ -465,12 +453,6 @@
               "id": "general:ai_chat",
               "value": "ai_chat",
               "title": "AIチャット（!ai）",
-              "description": ""
-            },
-            {
-              "id": "general:ai_generate",
-              "value": "ai_generate",
-              "title": "AI画像生成（!generate）",
               "description": ""
             }
           ]

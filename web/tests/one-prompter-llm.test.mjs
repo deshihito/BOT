@@ -1,7 +1,8 @@
 // One Prompter の LLM 連携（lib/one-prompter/one-prompter-llm.ts の検証ロジックと
-// lib/one-prompter/one-prompter-server.ts の Logfare クライアント）をネットワークなしで確かめる。
-// サーバー側モジュールは "./one-prompter-llm" を import するので、
-// transpile 後に specifier を llm 側の data URL へ差し替えて読み込む。
+// lib/one-prompter/one-prompter-server.ts の DeepAI Code クライアント）を
+// ネットワークなしで確かめる。
+// サーバー側モジュールは "./one-prompter-llm" と "../deepai-code" を import するので、
+// transpile 後に specifier を data URL へ差し替えて読み込む。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -20,7 +21,10 @@ function dataUrl(js) {
 }
 
 const llm = await import(dataUrl(transpile("lib/one-prompter/one-prompter-llm.ts")));
-const serverJs = transpile("lib/one-prompter/one-prompter-server.ts").replaceAll('"./one-prompter-llm"', JSON.stringify(dataUrl(transpile("lib/one-prompter/one-prompter-llm.ts"))));
+const deepai = await import(dataUrl(transpile("lib/deepai-code.ts")));
+const serverJs = transpile("lib/one-prompter/one-prompter-server.ts")
+  .replaceAll('"./one-prompter-llm"', JSON.stringify(dataUrl(transpile("lib/one-prompter/one-prompter-llm.ts"))))
+  .replaceAll('"../deepai-code"', JSON.stringify(dataUrl(transpile("lib/deepai-code.ts"))));
 const server = await import(dataUrl(serverJs));
 
 const VALID_QUESTIONS = {
@@ -37,6 +41,25 @@ function jsonResponse(status, data) {
 
 function chatResponse(content) {
   return jsonResponse(200, { choices: [{ message: { content } }] });
+}
+
+// DeepAI Code のモデル目録プローブに応答し、それ以外は chatImpl に委ねる fetch。
+// 目録には free (theosPerRequest=0) のモデルだけを載せる（実行段ガードを通すため）。
+function modelsResponse() {
+  return jsonResponse(200, {
+    data: [
+      { id: "muse-ember", theosPerRequest: 0, input: ["text"] },
+      { id: "other-model", theosPerRequest: 0, input: ["text"] },
+      { id: "custom-x", theosPerRequest: 0, input: ["text"] },
+    ],
+  });
+}
+
+function asDeepaiFetch(chatImpl) {
+  return async (url, init) => {
+    if (String(url).includes("/deepai_code/models")) return modelsResponse();
+    return chatImpl(url, init);
+  };
 }
 
 test("validateRough は空・長すぎを弾き、前後空白を除く", () => {
@@ -82,74 +105,69 @@ test("cleanSynthesizedPrompt はフェンスを剥がし、空・長すぎを弾
   assert.equal(llm.cleanSynthesizedPrompt("あ".repeat(llm.MAX_PROMPT_CHARS + 1)), null);
 });
 
-test("logfareApiKeys は Bot 側と同じ順序で集め、重複と空欄を除く", () => {
-  const env = {
-    LOGFARE_API_KEY: " main ",
-    LOGFARE_API_KEY_2: "sub",
-    LOGFARE_API_KEY_3: "main",
-    LOGFARE_API_KEYS: "extra1, sub ,,extra2",
-  };
-  assert.deepEqual(server.logfareApiKeys(env), ["main", "sub", "extra1", "extra2"]);
-  assert.deepEqual(server.logfareApiKeys({}), []);
+test("deepaiApiKeys は DEEPAI_CODE_API_KEY を優先し、未設定なら空", () => {
+  assert.deepEqual(deepai.deepaiApiKeys({ DEEPAI_API_KEY: " main " }), ["main"]);
+  assert.deepEqual(deepai.deepaiApiKeys({ DEEPAI_CODE_API_KEY: "code", DEEPAI_API_KEY: "plain" }), ["code"]);
+  assert.deepEqual(deepai.deepaiApiKeys({}), []);
 });
 
-test("logfareChat は 429 のときだけ次のキーへ切り替える", async () => {
+test("deepaiChatForOnePrompter は Api-Key ヘッダと既定モデル muse-ember で送る", async () => {
   const calls = [];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = asDeepaiFetch(async (url, init) => {
     calls.push({ url, init });
-    if (calls.length === 1) return jsonResponse(429, {});
     return chatResponse("回答です");
-  };
-  const env = { LOGFARE_API_KEY: "dummy-1", LOGFARE_API_KEY_2: "dummy-2" };
-  const out = await server.logfareChat([{ role: "user", content: "hi" }], { maxTokens: 100, env, fetchImpl });
+  });
+  const env = { DEEPAI_API_KEY: "dummy-1" };
+  const out = await server.deepaiChatForOnePrompter([{ role: "user", content: "hi" }], { maxTokens: 100, env, fetchImpl });
   assert.equal(out, "回答です");
-  assert.equal(calls.length, 2);
-  assert.ok(calls[0].url.endsWith("/chat/completions"));
-  assert.equal(calls[1].init.headers.Authorization, "Bearer dummy-2");
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].url.endsWith("/deepai_code/chat/completions"));
+  assert.equal(calls[0].init.headers["Api-Key"], "dummy-1");
   const payload = JSON.parse(calls[0].init.body);
-  assert.equal(payload.model, "gemma-4-26b");
-  assert.equal(payload.reasoning_effort, "none");
+  assert.equal(payload.model, "muse-ember");
+  // DeepAI Code では reasoning_effort を送らない
+  assert.ok(!("reasoning_effort" in payload));
 });
 
-test("logfareChat は 429 以外のエラーを即座に投げ、モデル上書きも効く", async () => {
+test("deepaiChatForOnePrompter はエラーを即座に投げ、モデル上書きも効く", async () => {
   let count = 0;
-  const fetchImpl = async () => {
+  const fetchImpl = asDeepaiFetch(async () => {
     count += 1;
     return jsonResponse(401, {});
-  };
-  const env = { LOGFARE_API_KEY: "dummy-1", LOGFARE_API_KEY_2: "dummy-2", ONE_PROMPTER_MODEL: "other-model" };
-  await assert.rejects(() => server.logfareChat([{ role: "user", content: "hi" }], { maxTokens: 100, env, fetchImpl }));
+  });
+  const env = { DEEPAI_API_KEY: "dummy-1", ONE_PROMPTER_MODEL: "other-model" };
+  await assert.rejects(() => server.deepaiChatForOnePrompter([{ role: "user", content: "hi" }], { maxTokens: 100, env, fetchImpl }));
   assert.equal(count, 1);
   assert.equal(server.onePrompterModel(env), "other-model");
-  assert.equal(server.onePrompterModel({}), "gemma-4-26b");
+  assert.equal(server.onePrompterModel({}), "muse-ember");
 });
 
-test("logfareChat はキー未設定で投げる（ルート側のフォールバック判定に使う）", async () => {
+test("deepaiChatForOnePrompter はキー未設定で投げる（ルート側のフォールバック判定に使う）", async () => {
   await assert.rejects(() =>
-    server.logfareChat([{ role: "user", content: "hi" }], { maxTokens: 100, env: {}, fetchImpl: async () => chatResponse("x") }),
+    server.deepaiChatForOnePrompter([{ role: "user", content: "hi" }], { maxTokens: 100, env: {}, fetchImpl: async () => chatResponse("x") }),
   );
 });
 
 test("generateQuestionsWithLlm は形式崩れを1回だけ組み直し、駄目なら null", async () => {
-  const env = { LOGFARE_API_KEY: "dummy" };
+  const env = { DEEPAI_API_KEY: "dummy" };
   const queue = [chatResponse("すみません、形式を守れませんでした"), chatResponse(JSON.stringify(VALID_QUESTIONS))];
-  const fetchImpl = async () => queue.shift();
+  const fetchImpl = asDeepaiFetch(async () => queue.shift());
   const questions = await server.generateQuestionsWithLlm("転職したい、自己PR書いて", { env, fetchImpl });
   assert.equal(questions.length, 3);
   assert.deepEqual(questions[0].options, ["書類選考を通す", "面接で話す準備"]);
 
   const badQueue = [chatResponse("壊れた出力"), chatResponse("やっぱり壊れた出力")];
-  const badFetch = async () => badQueue.shift();
+  const badFetch = asDeepaiFetch(async () => badQueue.shift());
   assert.equal(await server.generateQuestionsWithLlm("転職したい", { env, fetchImpl: badFetch }), null);
 });
 
 test("synthesizeWithLlm はフェンスを剥がした完成プロンプトを返す（検証応答が読めなければ下書き）", async () => {
-  const env = { LOGFARE_API_KEY: "dummy" };
+  const env = { DEEPAI_API_KEY: "dummy" };
   let calls = 0;
-  const fetchImpl = async () => {
+  const fetchImpl = asDeepaiFetch(async () => {
     calls += 1;
     return chatResponse("```\n完成プロンプト本文\n```");
-  };
+  });
   const prompt = await server.synthesizeWithLlm("転職したい", [{ question: "使い道は？", answer: "書類選考を通す" }], { env, fetchImpl });
   assert.equal(prompt, "完成プロンプト本文");
   // 下書き生成＋自己検証の2回呼ばれる（検証応答はJSONでないため下書きが返る）
@@ -256,19 +274,19 @@ test("parseFollowupQuestionsJson は最大3問に切り詰める", () => {
 });
 
 test("generateFollowupQuestionsWithLlm は深掘りを返し、0問と失敗を区別する", async () => {
-  const env = { LOGFARE_API_KEY: "k" };
+  const env = { DEEPAI_API_KEY: "k" };
   const prior = [{ question: "使い道は？", answer: "書類選考を通す" }];
   const followup = { questions: [{ question: "締切はいつ？", options: ["今週中", "今月中"] }] };
-  const fetchImpl = async () => chatResponse(JSON.stringify(followup));
+  const fetchImpl = asDeepaiFetch(async () => chatResponse(JSON.stringify(followup)));
   const questions = await server.generateFollowupQuestionsWithLlm("転職したい", prior, { env, fetchImpl });
   assert.equal(questions.length, 1);
   assert.equal(questions[0].question, "締切はいつ？");
 
-  const emptyFetch = async () => chatResponse('{"questions":[]}');
+  const emptyFetch = asDeepaiFetch(async () => chatResponse('{"questions":[]}'));
   assert.deepEqual(await server.generateFollowupQuestionsWithLlm("転職したい", prior, { env, fetchImpl: emptyFetch }), []);
 
   const badQueue = [chatResponse("壊れた出力"), chatResponse("やっぱり壊れた出力")];
-  const badFetch = async () => badQueue.shift();
+  const badFetch = asDeepaiFetch(async () => badQueue.shift());
   assert.equal(await server.generateFollowupQuestionsWithLlm("転職したい", prior, { env, fetchImpl: badFetch }), null);
 });
 
@@ -305,13 +323,13 @@ test("質問生成プロンプトは count を目標数として含む", () => {
 });
 
 test("generateQuestionsWithLlm は count を生成と検証の両方に使う", async () => {
-  const env = { LOGFARE_API_KEY: "k" };
+  const env = { DEEPAI_API_KEY: "k" };
   const eight = { questions: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ question: `質問${i}？`, options: ["A", "B"] })) };
   let seenBody = "";
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = asDeepaiFetch(async (url, init) => {
     seenBody = init.body;
     return chatResponse(JSON.stringify(eight));
-  };
+  });
   const questions = await server.generateQuestionsWithLlm("依頼", { env, fetchImpl, count: 8 });
   assert.equal(questions.length, 8);
   assert.match(JSON.parse(seenBody).messages[0].content, /3〜8個/);
@@ -379,8 +397,8 @@ test("buildReviseMessages は書き直しを定型構成に戻さない指示を
 });
 
 test("reviseWithLlm はフェンスを剥がした書き直し結果を返す", async () => {
-  const env = { LOGFARE_API_KEY: "k" };
-  const fetchImpl = async () => chatResponse("```\n書き直したプロンプト\n```");
+  const env = { DEEPAI_API_KEY: "k" };
+  const fetchImpl = asDeepaiFetch(async () => chatResponse("```\n書き直したプロンプト\n```"));
   const revised = await server.reviseWithLlm("元のプロンプト", "短く", { env, fetchImpl });
   assert.equal(revised, "書き直したプロンプト");
 });
@@ -449,17 +467,17 @@ test("buildRefineMessages は問題リストと下書きを含み、問題だけ
 });
 
 test("synthesizeWithLlm は問題があれば直しを1回だけ呼んで直した版を返す", async () => {
-  const env = { LOGFARE_API_KEY: "k" };
+  const env = { DEEPAI_API_KEY: "k" };
   const bodies = [];
   const queue = [
     chatResponse("下書きのプロンプト"),
     chatResponse('{"issues":["分量の条件が落ちている"]}'),
     chatResponse("直したプロンプト"),
   ];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = asDeepaiFetch(async (url, init) => {
     bodies.push(JSON.parse(init.body));
     return queue.shift();
-  };
+  });
   const answers = [{ question: "分量は？", answer: "400字でしっかり" }];
   const prompt = await server.synthesizeWithLlm("転職したい", answers, { env, fetchImpl });
   assert.equal(prompt, "直したプロンプト");
@@ -471,13 +489,13 @@ test("synthesizeWithLlm は問題があれば直しを1回だけ呼んで直し�
 });
 
 test("synthesizeWithLlm は問題が無ければ下書きをそのまま返し、直しを呼ばない", async () => {
-  const env = { LOGFARE_API_KEY: "k" };
+  const env = { DEEPAI_API_KEY: "k" };
   let calls = 0;
   const queue = [chatResponse("下書きのプロンプト"), chatResponse('{"issues":[]}')];
-  const fetchImpl = async () => {
+  const fetchImpl = asDeepaiFetch(async () => {
     calls += 1;
     return queue.shift();
-  };
+  });
   const prompt = await server.synthesizeWithLlm("転職したい", [{ question: "Q?", answer: "A" }], { env, fetchImpl });
   assert.equal(prompt, "下書きのプロンプト");
   assert.equal(calls, 2);
@@ -579,13 +597,13 @@ test("buildReviseMessages の言語: 未指定は現在の言語に合わせ、e
 });
 
 test("synthesizeWithLlm は lang を合成・検証の両方へ伝播する（不正値は hybrid）", async () => {
-  const env = { LOGFARE_API_KEY: "k" };
+  const env = { DEEPAI_API_KEY: "k" };
   const bodies = [];
   const queue = [chatResponse("下書きのプロンプト"), chatResponse('{"issues":[]}')];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = asDeepaiFetch(async (url, init) => {
     bodies.push(JSON.parse(init.body));
     return queue.shift();
-  };
+  });
   const answers = [{ question: "Q?", answer: "A" }];
   const prompt = await server.synthesizeWithLlm("依頼", answers, { env, fetchImpl, lang: "en" });
   assert.equal(prompt, "下書きのプロンプト");
@@ -595,55 +613,55 @@ test("synthesizeWithLlm は lang を合成・検証の両方へ伝播する（�
 
   const bodies2 = [];
   const queue2 = [chatResponse("下書きのプロンプト"), chatResponse('{"issues":[]}')];
-  const fetchImpl2 = async (url, init) => {
+  const fetchImpl2 = asDeepaiFetch(async (url, init) => {
     bodies2.push(JSON.parse(init.body));
     return queue2.shift();
-  };
+  });
   await server.synthesizeWithLlm("依頼", answers, { env, fetchImpl: fetchImpl2, lang: "xx" });
   assert.match(bodies2[0].messages[0].content, /OUTPUT LANGUAGE — HYBRID MODE/);
 });
 
 test("reviseWithLlm は lang 指定でモードを伝え、未指定では現在の言語維持になる", async () => {
-  const env = { LOGFARE_API_KEY: "k" };
+  const env = { DEEPAI_API_KEY: "k" };
   let seenBody = "";
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = asDeepaiFetch(async (url, init) => {
     seenBody = init.body;
     return chatResponse("書き直したプロンプト");
-  };
+  });
   const revised = await server.reviseWithLlm("元のプロンプト", "短く", { env, fetchImpl, lang: "en" });
   assert.equal(revised, "書き直したプロンプト");
   assert.match(JSON.parse(seenBody).messages[0].content, /OUTPUT LANGUAGE — ENGLISH MODE/);
   let seenBody2 = "";
-  const fetchImpl2 = async (url, init) => {
+  const fetchImpl2 = asDeepaiFetch(async (url, init) => {
     seenBody2 = init.body;
     return chatResponse("書き直したプロンプト");
-  };
+  });
   await server.reviseWithLlm("元のプロンプト", "短く", { env, fetchImpl: fetchImpl2 });
   assert.match(JSON.parse(seenBody2).messages[0].content, /現在のプロンプトの言語に合わせる/);
 });
 
 test("synthesizeWithLlm は検証・直しの失敗時に下書きをそのまま返す", async () => {
-  const env = { LOGFARE_API_KEY: "k" };
+  const env = { DEEPAI_API_KEY: "k" };
   const answers = [{ question: "Q?", answer: "A" }];
   // 検証の呼び出しが例外（ネットワークエラー）
   const verifyThrows = [chatResponse("下書きのプロンプト"), new Error("network down")];
-  const fetchVerifyThrows = async () => {
+  const fetchVerifyThrows = asDeepaiFetch(async () => {
     const next = verifyThrows.shift();
     if (next instanceof Error) throw next;
     return next;
-  };
+  });
   assert.equal(await server.synthesizeWithLlm("転職したい", answers, { env, fetchImpl: fetchVerifyThrows }), "下書きのプロンプト");
   // 検証の応答がJSONとして読めない
   const verifyGarbage = [chatResponse("下書きのプロンプト"), chatResponse("検査できませんでした")];
-  const fetchVerifyGarbage = async () => verifyGarbage.shift();
+  const fetchVerifyGarbage = asDeepaiFetch(async () => verifyGarbage.shift());
   assert.equal(await server.synthesizeWithLlm("転職したい", answers, { env, fetchImpl: fetchVerifyGarbage }), "下書きのプロンプト");
   // 直しの呼び出しが例外
   const refineThrows = [chatResponse("下書きのプロンプト"), chatResponse('{"issues":["問題あり"]}'), new Error("network down")];
-  const fetchRefineThrows = async () => {
+  const fetchRefineThrows = asDeepaiFetch(async () => {
     const next = refineThrows.shift();
     if (next instanceof Error) throw next;
     return next;
-  };
+  });
   assert.equal(await server.synthesizeWithLlm("転職したい", answers, { env, fetchImpl: fetchRefineThrows }), "下書きのプロンプト");
   // 直しの応答が整形できない（長すぎ）
   const refineTooLong = [
@@ -651,35 +669,8 @@ test("synthesizeWithLlm は検証・直しの失敗時に下書きをそのま�
     chatResponse('{"issues":["問題あり"]}'),
     chatResponse("あ".repeat(llm.MAX_PROMPT_CHARS + 1)),
   ];
-  const fetchRefineTooLong = async () => refineTooLong.shift();
+  const fetchRefineTooLong = asDeepaiFetch(async () => refineTooLong.shift());
   assert.equal(await server.synthesizeWithLlm("転職したい", answers, { env, fetchImpl: fetchRefineTooLong }), "下書きのプロンプト");
-});
-
-test("resolveReasoning は think オンで high、オフ・不正値では none を返す（モデルは gemma-4-26b 固定）", () => {
-  assert.equal(server.resolveReasoning(true), "high");
-  assert.equal(server.resolveReasoning(false), "none");
-  assert.equal(server.resolveReasoning(undefined), "none");
-  assert.equal(server.resolveReasoning("yes"), "none");
-  assert.equal(server.resolveReasoning(1), "none");
-});
-
-test("logfareChat は常に gemma-4-26b を使い、env ONE_PROMPTER_MODEL でだけ差し替えられる", async () => {
-  const env = { LOGFARE_API_KEY: "dummy" };
-  let seenBody = "";
-  const fetchImpl = async (url, init) => {
-    seenBody = init.body;
-    return chatResponse("ok");
-  };
-  await server.logfareChat([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl });
-  const payload = JSON.parse(seenBody);
-  assert.equal(payload.model, "gemma-4-26b");
-  assert.equal(payload.reasoning_effort, "none");
-  await server.logfareChat([{ role: "user", content: "hi" }], {
-    maxTokens: 10,
-    env: { ...env, ONE_PROMPTER_MODEL: "custom-x" },
-    fetchImpl,
-  });
-  assert.equal(JSON.parse(seenBody).model, "custom-x");
 });
 
 test("resolveThink は true のときだけオン、それ以外はオフに丸める", () => {
@@ -691,55 +682,55 @@ test("resolveThink は true のときだけオン、それ以外はオフに丸�
   assert.equal(llm.resolveThink(1), false);
 });
 
-test("logfareChat は think を reasoning_effort に反映する", async () => {
-  const env = { LOGFARE_API_KEY: "test-key" };
+test("deepaiChatForOnePrompter は think を受け取っても reasoning_effort を送らない", async () => {
+  const env = { DEEPAI_API_KEY: "test-key" };
   const bodies = [];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = asDeepaiFetch(async (url, init) => {
     bodies.push(JSON.parse(init.body));
     return chatResponse("ok");
-  };
-  await server.logfareChat([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl, think: true });
-  assert.equal(bodies[0].reasoning_effort, "high");
-  assert.equal(bodies[0].model, "gemma-4-26b");
-  await server.logfareChat([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl, think: false });
-  assert.equal(bodies[1].reasoning_effort, "none");
-  await server.logfareChat([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl });
-  assert.equal(bodies[2].reasoning_effort, "none");
+  });
+  await server.deepaiChatForOnePrompter([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl, think: true });
+  assert.ok(!("reasoning_effort" in bodies[0]));
+  assert.equal(bodies[0].model, "muse-ember");
+  await server.deepaiChatForOnePrompter([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl, think: false });
+  assert.ok(!("reasoning_effort" in bodies[1]));
+  await server.deepaiChatForOnePrompter([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl });
+  assert.ok(!("reasoning_effort" in bodies[2]));
 });
 
-test("think は質問生成・深掘り・合成（検証・直し含む）・revise の全呼び出しに伝播する", async () => {
-  const env = { LOGFARE_API_KEY: "test-key" };
+test("think は質問生成・深掘り・合成（検証・直し含む）・revise の全呼び出しでも reasoning_effort を送らない", async () => {
+  const env = { DEEPAI_API_KEY: "test-key" };
   const bodies = [];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = asDeepaiFetch(async (url, init) => {
     bodies.push(JSON.parse(init.body));
     return chatResponse(JSON.stringify(VALID_QUESTIONS));
-  };
+  });
   await server.generateQuestionsWithLlm("転職したい", { env, fetchImpl, think: true });
-  assert.equal(bodies[0].reasoning_effort, "high");
+  assert.ok(!("reasoning_effort" in bodies[0]));
 
   const followBodies = [];
-  const followFetch = async (url, init) => {
+  const followFetch = asDeepaiFetch(async (url, init) => {
     followBodies.push(JSON.parse(init.body));
     return chatResponse(JSON.stringify({ questions: [] }));
-  };
+  });
   await server.generateFollowupQuestionsWithLlm("転職したい", [{ question: "Q?", answer: "A" }], {
     env,
     fetchImpl: followFetch,
     think: true,
   });
-  assert.equal(followBodies[0].reasoning_effort, "high");
+  assert.ok(!("reasoning_effort" in followBodies[0]));
 
-  // 合成は下書き→検証→直しの3呼び出しすべてに効く
+  // 合成は下書き→検証→直しの3呼び出しすべてで送らない
   const synthBodies = [];
   const queue = [
     chatResponse("下書きのプロンプト"),
     chatResponse('{"issues":["問題あり"]}'),
     chatResponse("直したプロンプト"),
   ];
-  const synthFetch = async (url, init) => {
+  const synthFetch = asDeepaiFetch(async (url, init) => {
     synthBodies.push(JSON.parse(init.body));
     return queue.shift();
-  };
+  });
   const out = await server.synthesizeWithLlm("転職したい", [{ question: "Q?", answer: "A" }], {
     env,
     fetchImpl: synthFetch,
@@ -747,36 +738,36 @@ test("think は質問生成・深掘り・合成（検証・直し含む）・re
   });
   assert.equal(out, "直したプロンプト");
   assert.equal(synthBodies.length, 3);
-  for (const b of synthBodies) assert.equal(b.reasoning_effort, "high");
+  for (const b of synthBodies) assert.ok(!("reasoning_effort" in b));
 
   let reviseBody = "";
-  const reviseFetch = async (url, init) => {
+  const reviseFetch = asDeepaiFetch(async (url, init) => {
     reviseBody = init.body;
     return chatResponse("書き直したプロンプト");
-  };
+  });
   await server.reviseWithLlm("元のプロンプト", "短く", { env, fetchImpl: reviseFetch, think: true });
-  assert.equal(JSON.parse(reviseBody).reasoning_effort, "high");
+  assert.ok(!("reasoning_effort" in JSON.parse(reviseBody)));
 });
 
-test("logfareChat は apiKey 指定時にそのキーだけを使い、共有キーへフォールバックしない", async () => {
-  // 共有キーがある環境でも、Authorization は自前キーになる
+test("deepaiChatForOnePrompter は apiKey 指定時にそのキーだけを使い、共有キーへフォールバックしない", async () => {
+  // 共有キーがある環境でも、Api-Key は自前キーになる
   const seen = [];
-  const fetchImpl = async (url, init) => {
-    seen.push(init.headers.Authorization);
+  const fetchImpl = asDeepaiFetch(async (url, init) => {
+    seen.push(init.headers["Api-Key"]);
     return chatResponse("ok");
-  };
-  const env = { LOGFARE_API_KEY: "shared-1", LOGFARE_API_KEY_2: "shared-2" };
-  const out = await server.logfareChat([{ role: "user", content: "hi" }], {
+  });
+  const env = { DEEPAI_API_KEY: "shared-1" };
+  const out = await server.deepaiChatForOnePrompter([{ role: "user", content: "hi" }], {
     maxTokens: 10,
     env,
     fetchImpl,
     apiKey: "test-user-key",
   });
   assert.equal(out, "ok");
-  assert.deepEqual(seen, ["Bearer test-user-key"]);
+  assert.deepEqual(seen, ["test-user-key"]);
 
   // 共有キーが無い環境でも自前キーだけで動く
-  const out2 = await server.logfareChat([{ role: "user", content: "hi" }], {
+  const out2 = await server.deepaiChatForOnePrompter([{ role: "user", content: "hi" }], {
     maxTokens: 10,
     env: {},
     fetchImpl,
@@ -786,23 +777,12 @@ test("logfareChat は apiKey 指定時にそのキーだけを使い、共有キ
 
   // 自前キーが 401 なら即失敗し、共有キーは試さない
   let calls401 = 0;
-  const fetch401 = async () => {
+  const fetch401 = asDeepaiFetch(async () => {
     calls401 += 1;
     return jsonResponse(401, {});
-  };
+  });
   await assert.rejects(() =>
-    server.logfareChat([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl: fetch401, apiKey: "test-user-key" }),
+    server.deepaiChatForOnePrompter([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl: fetch401, apiKey: "test-user-key" }),
   );
   assert.equal(calls401, 1);
-
-  // 自前キーが 429 でも共有キーへは切り替えない（切替先が無いので失敗で終わる）
-  let calls429 = 0;
-  const fetch429 = async () => {
-    calls429 += 1;
-    return jsonResponse(429, {});
-  };
-  await assert.rejects(() =>
-    server.logfareChat([{ role: "user", content: "hi" }], { maxTokens: 10, env, fetchImpl: fetch429, apiKey: "test-user-key" }),
-  );
-  assert.equal(calls429, 1);
 });

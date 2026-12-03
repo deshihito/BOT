@@ -8,6 +8,18 @@
 import unittest
 
 
+def _ai_candidate_ids():
+    from core.general import action_registry
+    registry = action_registry.default_registry()
+    return {
+        spec.id
+        for spec in registry.all()
+        if "aitools" in spec.surfaces
+        and spec.risk != "blocked"
+        and spec.id not in action_registry.MESSAGE_SHORTCUT_BLOCKED_IDS
+    }
+
+
 class AssistRegistryTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -63,9 +75,7 @@ class AssistRegistryTest(unittest.TestCase):
     def test_parent_action_is_removed(self):
         # 旧ハブの親アクションは廃止。AI tools の候補からも消える。
         self.assertIsNone(self.registry.get("support:server_assist"))
-        from core.general.ai_tools import ai_tools_router
-
-        self.assertNotIn("support:server_assist", ai_tools_router.action_candidates())
+        self.assertNotIn("support:server_assist", _ai_candidate_ids())
 
 
 if __name__ == "__main__":

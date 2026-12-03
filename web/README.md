@@ -61,8 +61,7 @@ Botサーバーには、Webと同じ`CODER_SERVICE_SHARED_SECRET`と、既存の
 
 ```text
 CODER_SERVICE_SHARED_SECRET=<Webと同じランダムな値>
-AI_PROVIDER_ORDER=logfare
-LOGFARE_API_KEY=...
+DEEPAI_API_KEY=...
 ```
 
 Botは`POST /internal/coder/run`を提供します。Webは時刻・nonce・本文ハッシュを含むHMAC署名を付けて呼び出します。Webとは同じホスト内（localhost）で通信するため、このURLを外部へ公開する必要はありません。ブラウザーへ直接公開する用途にも使いません。

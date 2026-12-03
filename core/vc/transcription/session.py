@@ -15,7 +15,7 @@ import discord.opus
 from discord.ext import commands
 from discord.ext import voice_recv
 from core.support.legacy import Responder
-from core.general.ai import logfare, sarashina
+from core.general.ai import sarashina
 from core.vc import vc_feature_restore
 from core.vc.voice_session import VoiceBusy, get_manager
 from core.vc.voice_recv_patch import patch_voice_recv_client
@@ -69,7 +69,6 @@ class SessionMixin:
 
         async def send_webhook(display_name: str, avatar_url: str | None, audio_wav: bytes):
             nonlocal premium_notice_sent
-            self.last_audio[guild_id] = (display_name, audio_wav, time.time())
             try:
                 text = await sarashina.transcribe_audio(audio_wav)
             except sarashina.SarashinaHTTPError as ex:
@@ -177,7 +176,6 @@ class SessionMixin:
         """VC を手放すときの後片付け（切断は VoiceSessionManager が行う）。"""
         def cleanup(reason: str) -> None:
             vc_feature_restore.clear_feature("transcribe", guild_id)
-            self.last_audio.pop(guild_id, None)
             session = self.sessions.pop(guild_id, None)
             if not session:
                 return

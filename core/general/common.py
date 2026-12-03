@@ -23,7 +23,6 @@ from core.general import shortcut_settings as shortcuts
 from core.support import guild_settings
 from core.general import action_registry, action_usage
 from core.general.exp import levelup_card
-from core.general.ai import logfare
 from core.support.usage_stats import usage_stats
 from core.general.ai import ai_deepai_code, ai_omnirush, ai_preferences, ai_provider_router
 from core.game.hub.game_guides import GAME_GUIDES, GAME_ORDER
@@ -189,14 +188,11 @@ GENERAL_ACTIONS = {
     ],
     "custom": [
         ("ショートカットを管理", "shortcut_manage"),
-        ("fastooler稼働状態", "aitools"),
         ("チャットAIモデルを設定", "ai_default"),
-        ("画像生成AIモデルを設定", "image_default"),
         ("AI思考強度を設定", "reasoning_default"),
         ("自動翻訳を設定", "translation_settings"),
         ("オプトアウト設定", "optout_settings"),
         ("AIチャット（!ai）", "ai_chat"),
-        ("AI画像生成（!generate）", "ai_generate"),
     ],
     "zeta": [
         ("ZetaModokiと会話", "zetamodoki"),

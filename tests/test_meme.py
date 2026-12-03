@@ -151,6 +151,18 @@ class MemeAttachmentTest(unittest.TestCase):
         self.assertIsNone(g._meme_image_attachment(self._Msg([])))
 
 
+def _ai_candidate_ids():
+    from core.general import action_registry
+    registry = action_registry.default_registry()
+    return {
+        spec.id
+        for spec in registry.all()
+        if "aitools" in spec.surfaces
+        and spec.risk != "blocked"
+        and spec.id not in action_registry.MESSAGE_SHORTCUT_BLOCKED_IDS
+    }
+
+
 class MemeRegistryTest(unittest.TestCase):
     def test_genre_and_actions_registered(self):
         # meme は「画像作成」(make_image) ジャンルへ移行し、meme ジャンルは廃止
@@ -169,14 +181,9 @@ class MemeRegistryTest(unittest.TestCase):
         self.assertIn("general:meme_help", general_ids)
 
     def test_meme_create_not_in_ai_candidates(self):
-        from core.general.ai_tools import ai_tools_router
-        candidates = ai_tools_router.action_candidates()
-        ids = {
-            c["id"] if isinstance(c, dict) else getattr(c, "id", str(c))
-            for c in candidates
-        }
-        self.assertNotIn("general:meme_create", ids)
-        self.assertIn("general:meme_create", ai_tools_router.BLOCKED_ACTIONS)
+        from core.general import action_registry
+        self.assertNotIn("general:meme_create", _ai_candidate_ids())
+        self.assertIn("general:meme_create", action_registry.AI_BLOCKED_IDS)
 
 
 if __name__ == "__main__":

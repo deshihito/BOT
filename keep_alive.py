@@ -403,7 +403,7 @@ def run_coder():
         return jsonify({"error": "rate_limited"}), 429
     future = asyncio.run_coroutine_threadsafe(coder_service.reply(prompt, int(user_id)), loop)
     try:
-        result = future.result(timeout=55)
+        result = future.result(timeout=280)
     except TimeoutError:
         future.cancel()
         return jsonify({"error": "timeout"}), 504

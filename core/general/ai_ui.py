@@ -8,14 +8,11 @@ MODEL_PAGE_SIZE = 25
 
 
 class AIDefaultSelect(discord.ui.Select):
-    def __init__(self, user_id: int, models: list[dict], kind: str = "chat", page: int = 0):
-        self.user_id, self.kind = user_id, kind
+    def __init__(self, user_id: int, models: list[dict], page: int = 0):
+        self.user_id = user_id
         self.model_ids = {str(model.get("id")) for model in models if model.get("id")}
         self.page = page
-        if kind == "chat":
-            current = ai_preferences.get_model(user_id) or logfare.configured_default_model()
-        else:
-            current = ai_preferences.get_image_model(user_id) or logfare.DEFAULT_IMAGE_MODEL
+        current = ai_preferences.get_model(user_id) or ai_deepai_code.default_prefixed_model()
         start = page * MODEL_PAGE_SIZE
         page_models = models[start:start + MODEL_PAGE_SIZE]
         options = []
@@ -28,7 +25,8 @@ class AIDefaultSelect(discord.ui.Select):
                 label=label[:100], value=model_id, default=model_id == current,
             ))
         if not options:
-            options = [discord.SelectOption(label=logfare.DEFAULT_MODEL, value=logfare.DEFAULT_MODEL)]
+            default_model = ai_deepai_code.default_prefixed_model()
+            options = [discord.SelectOption(label=default_model, value=default_model)]
         super().__init__(placeholder="デフォルトAIを選択", options=options, row=0)
 
     async def callback(self, interaction: discord.Interaction):
@@ -39,18 +37,14 @@ class AIDefaultSelect(discord.ui.Select):
                 ephemeral=True,
             )
         try:
-            if self.kind == "chat":
-                await ai_preferences.set_model(self.user_id, selected)
-            else:
-                await ai_preferences.set_image_model(self.user_id, selected)
+            await ai_preferences.set_model(self.user_id, selected)
         except Exception:
             logger.exception("AI model preference save failed: user=%s", self.user_id)
             return await interaction.response.send_message(
                 "AI設定の保存に失敗しました。しばらくしてから再試行してください。", ephemeral=True
             )
-        command = "!ai" if self.kind == "chat" else "!generate"
         await interaction.response.send_message(
-            f"デフォルトAIを `{selected}` に設定しました。`{command} プロンプト` で使えます。",
+            f"デフォルトAIを `{selected}` に設定しました。`!ai プロンプト` で使えます。",
             ephemeral=True,
         )
 
@@ -78,13 +72,13 @@ class AIDefaultPageButton(discord.ui.Button):
 
 
 class AIDefaultView(discord.ui.View):
-    def __init__(self, user_id: int, models: list[dict], kind: str = "chat", load_error: Exception | None = None):
+    def __init__(self, user_id: int, models: list[dict], load_error: Exception | None = None):
         super().__init__(timeout=300)
         self.user_id = user_id
-        self.kind, self.models, self.load_error = kind, models, load_error
+        self.models, self.load_error = models, load_error
         self.page = 0
         self.page_count = max(1, (len(models) + MODEL_PAGE_SIZE - 1) // MODEL_PAGE_SIZE)
-        self.select = AIDefaultSelect(user_id, models, kind, self.page)
+        self.select = AIDefaultSelect(user_id, models, self.page)
         self.add_item(self.select)
         if self.page_count > 1:
             self.add_item(AIDefaultPageButton(self, -1))
@@ -95,78 +89,64 @@ class AIDefaultView(discord.ui.View):
 
     def refresh_select(self):
         self.remove_item(self.select)
-        self.select = AIDefaultSelect(self.user_id, self.models, self.kind, self.page)
+        self.select = AIDefaultSelect(self.user_id, self.models, self.page)
         self.add_item(self.select)
 
     @classmethod
-    async def create(cls, user_id: int, kind: str = "chat"):
+    async def create(cls, user_id: int):
         try:
             await ai_preferences.ensure_loaded()
-            if kind == "image":
-                models = await logfare.fetch_image_models()
-            else:
-                models = []
-                if ai_provider_router.enabled():
-                    name = ai_provider_router.logical_model() or "設定済みモデル"
-                    models.append({"id": ai_provider_router.AUTO_MODEL,
-                                   "name": f"自動切替: {name}"})
-                logfare_error = None
-                try:
-                    models.extend(await logfare.fetch_free_chat_models())
-                except Exception as exc:
-                    logfare_error = exc
-                try:
-                    kios_models = await ai_provider_router.fetch_kiosapi_models()
-                    models.extend({
-                        **model,
-                        "id": f"kiosapi::{model['id']}",
-                        "name": f"KiosAPI · {model['id']}",
-                    } for model in kios_models)
-                except Exception:
-                    logger.warning("AI設定: KiosAPI のモデル一覧の取得に失敗しました", exc_info=True)
-                try:
-                    apinex_models = await ai_provider_router.fetch_apinex_free_models()
-                    models.extend({
-                        **model,
-                        "id": f"apinex::{model['id']}",
-                        "name": f"APInex Free · {model['id'].removeprefix('free/')}",
-                    } for model in apinex_models)
-                except Exception:
-                    logger.warning("AI設定: APInex のモデル一覧の取得に失敗しました", exc_info=True)
-                try:
-                    numes_models = await ai_provider_router.fetch_numes_models()
-                    models.extend({
-                        **model,
-                        "id": f"numes::{model['id']}",
-                        "name": f"Numes · {model['id']}",
-                    } for model in numes_models)
-                except Exception:
-                    logger.warning("AI設定: Numes のモデル一覧の取得に失敗しました", exc_info=True)
-                try:
-                    models.extend(await ai_deepai_code.model_choices())
-                except Exception:
-                    logger.warning("AI設定: DeepAI Code のモデル一覧の取得に失敗しました", exc_info=True)
-                models.extend(ai_omnirush.model_choices())
-                if not models and logfare_error:
-                    raise logfare_error
+            models = []
+            if ai_provider_router.enabled():
+                name = ai_provider_router.logical_model() or "設定済みモデル"
+                models.append({"id": ai_provider_router.AUTO_MODEL,
+                               "name": f"自動切替: {name}"})
+            try:
+                kios_models = await ai_provider_router.fetch_kiosapi_models()
+                models.extend({
+                    **model,
+                    "id": f"kiosapi::{model['id']}",
+                    "name": f"KiosAPI · {model['id']}",
+                } for model in kios_models)
+            except Exception:
+                logger.warning("AI設定: KiosAPI のモデル一覧の取得に失敗しました", exc_info=True)
+            try:
+                apinex_models = await ai_provider_router.fetch_apinex_free_models()
+                models.extend({
+                    **model,
+                    "id": f"apinex::{model['id']}",
+                    "name": f"APInex Free · {model['id'].removeprefix('free/')}",
+                } for model in apinex_models)
+            except Exception:
+                logger.warning("AI設定: APInex のモデル一覧の取得に失敗しました", exc_info=True)
+            try:
+                numes_models = await ai_provider_router.fetch_numes_models()
+                models.extend({
+                    **model,
+                    "id": f"numes::{model['id']}",
+                    "name": f"Numes · {model['id']}",
+                } for model in numes_models)
+            except Exception:
+                logger.warning("AI設定: Numes のモデル一覧の取得に失敗しました", exc_info=True)
+            try:
+                models.extend(await ai_deepai_code.model_choices())
+            except Exception:
+                logger.warning("AI設定: DeepAI Code のモデル一覧の取得に失敗しました", exc_info=True)
+            models.extend(ai_omnirush.model_choices())
         except Exception as exc:
-            return cls(user_id, [], kind, exc)
-        return cls(user_id, models, kind)
+            return cls(user_id, [], exc)
+        return cls(user_id, models)
 
     def embed(self):
-        if self.kind == "chat":
-            current = ai_preferences.get_model(self.user_id) or logfare.configured_default_model()
-        else:
-            current = ai_preferences.get_image_model(self.user_id) or logfare.DEFAULT_IMAGE_MODEL
-        title = "AI設定" if self.kind == "chat" else "画像生成AI設定"
+        current = ai_preferences.get_model(self.user_id) or ai_deepai_code.default_prefixed_model()
         return discord.Embed(
-            title=title,
+            title="AI設定",
             description=(
-                f"`{'!ai' if self.kind == 'chat' else '!generate'}` で使うデフォルトAIを選択してください。\n"
+                f"`!ai` で使うデフォルトAIを選択してください。\n"
                 f"現在: `{current}`\n\n"
-                f"{'チャット' if self.kind == 'chat' else '画像生成'}モデルを選べます。"
-                f"{'自動切替を選ぶと設定済みのAPIを順に使います。' if self.kind == 'chat' else ''}"
-                f"{'画像入力は対応モデルのみ利用できます。OmniRushは質問を同サービスへ送信します（[プライバシー](https://omnirush.ai/privacy)）。DeepAI Codeも質問をDeepAIへ送信します（[プライバシー](https://deepai.org/privacy-policy)）。Logfareの一部モデルはトレーニング利用への同意が必要です。' if self.kind == 'chat' else ''}\n"
+                f"チャットモデルを選べます。"
+                f"自動切替を選ぶと設定済みのAPIを順に使います。"
+                f"画像入力は対応モデルのみ利用できます。OmniRushは質問を同サービスへ送信します（[プライバシー](https://omnirush.ai/privacy)）。DeepAI Codeも質問をDeepAIへ送信します（[プライバシー](https://deepai.org/privacy-policy)）。\n"
                 f"モデル一覧 {self.page + 1}/{self.page_count}ページ（全{len(self.models)}件）"
             ),
             color=0xFFFFFF,
@@ -224,7 +204,7 @@ class ReasoningView(discord.ui.View):
     @classmethod
     async def create(cls, user_id: int):
         await ai_preferences.ensure_loaded()
-        model_id = ai_preferences.get_model(user_id) or logfare.configured_default_model()
+        model_id = ai_preferences.get_model(user_id) or ai_deepai_code.default_prefixed_model()
         if model_id == ai_provider_router.AUTO_MODEL:
             return None, "自動切替モデルでは、この思考強度設定を使えません。"
         if model_id.startswith("kiosapi::"):
@@ -244,14 +224,9 @@ class ReasoningView(discord.ui.View):
             if not efforts:
                 return None, "選択したOmniRushモデルは思考強度を設定できません。"
             return cls(user_id, model_id, efforts), None
-        models = await logfare.fetch_free_chat_models()
-        model = next((item for item in models if item.get("id") == model_id), None)
-        if model is None:
-            return None, f"現在のモデル `{model_id}` の情報を取得できませんでした。先にデフォルトAIを設定してください。"
-        efforts = logfare.reasoning_efforts(model)
-        if not efforts:
-            return None, f"現在のモデル `{model_id}` は思考強度の設定に対応していません。"
-        return cls(user_id, model_id, efforts), None
+        # 接頭辞なし（旧プロバイダーの保存値）は DeepAI 既定として扱う。
+        # DeepAI Code は思考強度の設定に対応していない。
+        return None, f"モデル `{model_id}` はこの接続先の思考強度設定に対応していません。"
 
     def embed(self):
         current = ai_preferences.get_reasoning_effort(self.user_id) or "モデルの既定値"

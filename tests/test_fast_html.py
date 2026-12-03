@@ -355,6 +355,18 @@ class ResultViewDeleteTest(_PinnedKey, unittest.IsolatedAsyncioTestCase):
         source.delete.assert_not_awaited()
 
 
+def _ai_candidate_ids():
+    from core.general import action_registry
+    registry = action_registry.default_registry()
+    return {
+        spec.id
+        for spec in registry.all()
+        if "aitools" in spec.surfaces
+        and spec.risk != "blocked"
+        and spec.id not in action_registry.MESSAGE_SHORTCUT_BLOCKED_IDS
+    }
+
+
 class RegistryTest(unittest.TestCase):
     def test_genre_and_actions_registered(self):
         from cogs.general import GENERAL_ACTIONS, GENERAL_GENRES
@@ -365,18 +377,12 @@ class RegistryTest(unittest.TestCase):
 
     def test_fast_html_blocked_for_ai(self):
         from core.general import action_registry
-        from core.general.ai_tools import ai_tools_router
 
         spec = action_registry.default_registry().get("general:fast_html")
         self.assertIsNotNone(spec)
         self.assertEqual(spec.risk, "blocked")
-        candidates = ai_tools_router.action_candidates()
-        ids = {
-            c["id"] if isinstance(c, dict) else getattr(c, "id", str(c))
-            for c in candidates
-        }
-        self.assertNotIn("general:fast_html", ids)
-        self.assertIn("general:fast_html", ai_tools_router.BLOCKED_ACTIONS)
+        self.assertNotIn("general:fast_html", _ai_candidate_ids())
+        self.assertIn("general:fast_html", action_registry.AI_BLOCKED_IDS)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 // LLL のサーバー統合（lib/lll/lll-server.ts）の検証。
 // balku-room.test.mjs と同じ方式: bot-api は未設定スタブ、
-// logfareApiKeys は空スタブ（= Logfare 未設定 → 決定的フォールバック経路）を差し込み、
+// deepaiApiKeys は空スタブ（= DeepAI 未設定 → 決定的フォールバック経路）を差し込み、
 // メモリのみモードでセッション→鑑定→編成→対戦→報酬の全ループを通す。
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -55,7 +55,8 @@ async function kvGet() { return null; }
 async function kvSet() {}
 async function tableSelect() { return []; }
 async function tableUpsert() {}
-function logfareApiKeys() { return []; }
+function deepaiApiKeys() { return []; }
+async function deepaiImageChat() { return null; }
 `;
 
 const server = await loadBundle(
@@ -121,7 +122,7 @@ test("セッション: 新規プロフィールにスターター3枚とチー�
   assert.equal(again.profile.cards.length, 3, "再訪でスターターが重複付与されない");
 });
 
-test("鑑定: Logfare未設定でもフォールバックでカードが完成し aiUsed=false", async () => {
+test("鑑定: DeepAI未設定でもフォールバックでカードが完成し aiUsed=false", async () => {
   const { token } = await server.getOrCreateProfile(null);
   const res = await server.appraise(token, FEATURES, IMG_A);
   assert.equal(res.duplicated, false);
@@ -201,7 +202,7 @@ test("対戦: 未解放ティアは開始できない", async () => {
   await assert.rejects(() => server.startBattle(token, 5), server.LllError);
 });
 
-test("鑑定モデル: gemma-4-26b で言葉が取れ aiUsed=true になる", async () => {
+test("鑑定モデル: DeepAI 画像チャットで言葉が取れ aiUsed=true になる", async () => {
   const PREFIX_WITH_KEY = `
 import { createHash, randomBytes } from "node:crypto";
 function isBotApiConfigured() { return false; }
@@ -209,53 +210,38 @@ async function kvGet() { return null; }
 async function kvSet() {}
 async function tableSelect() { return []; }
 async function tableUpsert() {}
-function logfareApiKeys() { return ["test-key"]; }
+function deepaiApiKeys() { return ["test-key"]; }
+const __aiCalls = [];
+async function deepaiImageChat(imageDataUrl, prompt, options) {
+  __aiCalls.push(options?.modelOverride ?? null);
+  return JSON.stringify({
+    name: "夕焼けの番人",
+    flavor: "茜色の空を見守る者。",
+    skillNames: ["残照斬", "茜の盾"],
+    traitName: "夕凪",
+  });
+}
 `;
   const withAi = await loadBundle(
     ["lll/lll-game.ts", "lll/lll-battle.ts", "lll/lll-server.ts"],
-    ["getOrCreateProfile", "appraise", "appraiseWordsWithLogfare"],
+    ["getOrCreateProfile", "appraise", "appraiseWordsWithDeepAI", "__aiCalls"],
     PREFIX_WITH_KEY,
   );
-  const calls = [];
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    const payload = JSON.parse(init.body);
-    calls.push(payload.model);
-    if (payload.model === "gemma-4-26b") {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  name: "夕焼けの番人",
-                  flavor: "茜色の空を見守る者。",
-                  skillNames: ["残照斬", "茜の盾"],
-                  traitName: "夕凪",
-                }),
-              },
-            },
-          ],
-        }),
-      };
-    }
-    return { ok: false, status: 400, json: async () => ({}) };
-  };
+  const words = await withAi.appraiseWordsWithDeepAI(IMG_A);
+  assert.ok(words, "画像チャットで言葉が取れる");
+  assert.equal(words.name, "夕焼けの番人");
+  assert.deepEqual(withAi.__aiCalls, [null], "LLL_MODEL 未設定では上書きなしで呼ばれる");
+  process.env.LLL_MODEL = "custom-vision";
   try {
-    const words = await withAi.appraiseWordsWithLogfare(IMG_A);
-    assert.ok(words, "どこかのモデルで言葉が取れる");
-    assert.equal(words.name, "夕焼けの番人");
-    assert.equal(calls[0], "gemma-4-26b", "既定モデルは gemma-4-26b");
-    assert.equal(calls[calls.length - 1], "gemma-4-26b", "最後まで gemma-4-26b のみを使う");
-    const { token } = await withAi.getOrCreateProfile(null);
-    const res = await withAi.appraise(token, FEATURES, IMG_A);
-    assert.equal(res.aiUsed, true);
-    assert.equal(res.card.name, "夕焼けの番人");
+    await withAi.appraiseWordsWithDeepAI(IMG_A);
+    assert.equal(withAi.__aiCalls[1], "custom-vision", "LLL_MODEL が modelOverride になる");
   } finally {
-    globalThis.fetch = originalFetch;
+    delete process.env.LLL_MODEL;
   }
+  const { token } = await withAi.getOrCreateProfile(null);
+  const res = await withAi.appraise(token, FEATURES, IMG_A);
+  assert.equal(res.aiUsed, true);
+  assert.equal(res.card.name, "夕焼けの番人");
 });
 
 test("parsePlayerAction: 契約 {skill,targetKey} を検証し type 併記も受ける", () => {
@@ -368,7 +354,8 @@ async function tableSelect(table, columns, filters) {
 }
 async function kvGet(ns, key) { return __kv.get(ns + ":" + key) ?? null; }
 async function kvSet(ns, key, value) { __kv.set(ns + ":" + key, value); }
-function logfareApiKeys() { return []; }
+function deepaiApiKeys() { return []; }
+async function deepaiImageChat() { return null; }
 `;
   const db = await loadBundle(
     ["lll/lll-game.ts", "lll/lll-tactics.ts", "lll/lll-battle.ts", "lll/lll-server.ts"],

@@ -2,7 +2,7 @@
 
 DSH を使わず、AGO BOT が複数の OpenAI Chat Completions 互換 API を直接呼びます。
 `/general` →「カスタム・AI設定」→「チャットAIモデルを設定」に
-`自動切替: <モデル>` が一つ表示されます。`!generate` の画像生成モデルは対象外です。
+`自動切替: <モデル>` が一つ表示されます。未選択時の既定は DeepAI Code です。
 
 ## 設定例
 
@@ -22,27 +22,27 @@ AI_CEREBRAS_MODEL=gpt-oss-120b
 `AI_PROVIDER_ORDER` にない接続先は使用しません。
 
 組み込みの接続先は `groq`, `gemini`, `openrouter`, `cerebras`, `sambanova`,
-`deepseek`, `mistral`, `together`, `fireworks`, `nvidia_nim`, `openai`, `logfare`, `apinex`, `numes` です。
+`deepseek`, `mistral`, `together`, `fireworks`, `nvidia_nim`, `openai`, `apinex`, `numes` です。
 各社のキーは `<PROVIDER>_API_KEY` または `AI_<PROVIDER>_API_KEY` を使います。
-`logfare` は従来の `LOGFARE_API_KEY` を使います。予備キー `LOGFARE_API_KEY_2`（さらに `LOGFARE_API_KEY_3`、カンマ区切りの `LOGFARE_API_KEYS` も可）を設定すると、Logfare が HTTP 429（日次リクエスト上限=RPD到達時）を返したときだけ自動で次のキーへ切り替わります。429 以外のエラーでは切り替えません。429 を返したキーは `Retry-After`（無ければ1時間、最大24時間）の間スキップされます。
+（撤去済みの旧プロバイダー名が `AI_PROVIDER_ORDER` に残っていても無視されます。）
 
 KiosAPI は汎用の OpenAI 互換プロバイダーとして追加できます。KiosAPI のモデル一覧は
 `/general` の「チャットAIモデルを設定」を開いたときに API キーで取得し、一覧から選んだモデルは KiosAPI に直接送ります。
 
 ```dotenv
-AI_PROVIDER_ORDER=logfare,kiosapi
+AI_PROVIDER_ORDER=kiosapi
 AI_KIOSAPI_BASE_URL=https://kiosapi.com/v1
 AI_KIOSAPI_API_KEY=<KiosAPI のキー>
 ```
 
 モデル一覧の取得には `GET https://kiosapi.com/v1/models` を使います。
-Logfare を既定のまま使う場合は、KiosAPI モデルを選択しない限り従来の動作は変わりません。
+KiosAPI モデルを選択しない場合は、既定の DeepAI Code 経路の動作は変わりません。
 
 Numes も OpenAI 互換プロバイダーとして追加できます。Numes のモデル一覧は
 `/general` の「チャットAIモデルを設定」を開いたときに API キーで取得し、一覧から選んだモデルは Numes に直接送ります。
 
 ```dotenv
-AI_PROVIDER_ORDER=logfare,numes
+AI_PROVIDER_ORDER=numes
 NUMES_API_KEY=<Numes のキー>
 ```
 
@@ -52,7 +52,7 @@ NUMES_API_KEY=<Numes のキー>
 `GET /models` はキーの通貨（USD または BTC）で価格付けされたモデルだけを返すため、
 表示されるモデルはキーの通貨で絞られます。キー未設定の場合は一覧に Numes は表示されません。
 思考強度は KiosAPI と同じく Numes には送信しません。
-Logfare を既定のまま使う場合は、Numes モデルを選択しない限り従来の動作は変わりません。
+Numes モデルを選択しない場合は、既定の DeepAI Code 経路の動作は変わりません。
 
 ## free ティア選別の自動化（全ルート共通方針）
 
@@ -64,7 +64,6 @@ AGO AI に載せるのは free ティアのモデルだけです。選別はモ�
 
 | ルート | 判定に使うカタログ指標 | 状態 |
 |---|---|---|
-| Logfare | 公開カタログ自体が free 利用枠の一覧（`fetch_free_chat_models`）。実行時は `resolve_model` が目録在席を確認し、外れたら既定モデルへ寄せる | 動的フィルタ済み |
 | APInex | 目録の Free カテゴリ（ID の `free/` プレフィックス、`fetch_apinex_free_models`） | 動的フィルタ済み＋実行ガード |
 | Numes | 目録の `pricing`（prompt / completion / request / image / audio / キャッシュ読み書き）が全て 0 | 動的フィルタ＋実行ガード |
 | DeepAI Code | 目録の `theosPerRequest` が 0 | 動的フィルタ＋実行ガード |
@@ -141,7 +140,7 @@ APInexでは公式に思考強度が案内されているモデルファミリ�
 未対応のAPInexモデルとKiosAPIモデルには送信しません。
 
 `!ai` はUTF-8テキスト、PDF、DOCXの内容を取り込めます。画像はJPG/PNG/WEBPを扱い、
-Logfare/KiosAPIのモデルメタデータ、またはAPInex公式の画像対応モデルであることを確認してから送信します。
+DeepAI Code/KiosAPIのモデルメタデータ、またはAPInex公式の画像対応モデルであることを確認してから送信します。
 能力情報を確認できないモデルは画像を受け付けません。添付は1回4件、各8MB、合計12MBまでです。
 
 OmniRushはHTTP APIではなく、Bot上のチャットモデル選択から認証済みCLIを呼び出します。
@@ -159,7 +158,7 @@ OmniRushへの質問は同サービスへ送信され、
 上記以外の OpenAI 互換 API も、名前を順番に追加し、URL とキーを指定できます。
 
 ```dotenv
-AI_PROVIDER_ORDER=groq,my_provider,logfare
+AI_PROVIDER_ORDER=groq,my_provider
 AI_MY_PROVIDER_BASE_URL=https://example.com/v1
 AI_MY_PROVIDER_API_KEY=<キー>
 AI_MY_PROVIDER_MODEL=<同じモデルの提供先 ID>
@@ -171,8 +170,8 @@ OpenAI 互換ではない API はこの経路に入れられません。
 ## 動作
 
 設定後に AGO BOT を再起動し、`/general` の「チャットAIモデルを設定」から
-「自動切替」を選ぶと `!ai 質問` で利用できます。未選択のユーザーは従来どおり
-Logfare の既定モデルを使います。
+「自動切替」を選ぶと `!ai 質問` で利用できます。未選択のユーザーは
+DeepAI Code の既定モデル（`muse-ember`、`DEEPAI_DEFAULT_MODEL` で変更可）を使います。
 
 プロバイダーがエラー・タイムアウト・空回答を返すと、次の接続先を試します。
 HTTP 429 は `Retry-After`（なければ60秒）の間、その接続先を飛ばします。
@@ -181,5 +180,5 @@ HTTP 429 は `Retry-After`（なければ60秒）の間、その接続先を飛�
 プロバイダーごとのモデル名を別の系統へ設定すればモデルも変わりますが、
 同じモデルを維持したい場合は各接続先の ID を同じモデルに合わせてください。
 
-従来の Logfare モデルを個別に選んだ場合の Web 検索と、`!generate` の画像生成は
-今までの経路を使います。自動切替経路はテキストの通常回答のみです。
+Web 検索は DeepAI Code 経路で tool calling として使います（自動切替経路は
+テキストの通常回答のみ）。画像生成（`!generate`）は廃止しました。

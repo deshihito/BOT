@@ -88,11 +88,12 @@ class UnifiedBoardGenreTest(unittest.TestCase):
         # オプトアウト設定（general:optout_settings）追加で general 75→76 / 全体 256→257。
         # コメントガチャ設定（support:commentgacha）追加で全体 257→258。
         # AI TRPG（game:trpg）追加で全体 258→259。
+        # Logfare 撤去で fastooler状態・画像モデル設定・!generate 入口を削除し general 76→73 / 全体 259→256。
         from core.general import action_registry
 
         specs = list(action_registry.default_registry()._by_id.values())
-        self.assertEqual(len(specs), 259)
-        self.assertEqual(len([s for s in specs if s.root == "general"]), 76)
+        self.assertEqual(len(specs), 256)
+        self.assertEqual(len([s for s in specs if s.root == "general"]), 73)
 
 
 class UnifiedBoardDispatchTest(unittest.IsolatedAsyncioTestCase):

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getRequestUser } from "@/lib/auth";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 function publicOrigin(request: Request) {
   const url = new URL(request.url);
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
         "X-AGO-Coder-Signature": signature,
       },
       body: payload,
-      signal: AbortSignal.timeout(58_000),
+      signal: AbortSignal.timeout(280_000),
     });
     if (!response.ok) return NextResponse.json({ error: "回答を取得できません。" }, { status: 502 });
 

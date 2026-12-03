@@ -8,7 +8,6 @@
 対応表（機能 → 実装モジュール → Cog）:
     general本体   core/general/entry.py                    GeneralCog
     ai            core/general/ai/cog.py                   AICog
-    ai_tools      core/general/ai_tools/cog.py             AIToolsCog
     circulation   core/general/circulation/cog.py          CirculationCog
     commentgacha  core/general/commentgacha/cog.py         CommentGachaCog
     d1_test       core/general/d1_test/cog.py              D1TestCog
@@ -94,7 +93,6 @@ from core.general.entry import *  # noqa: F401,F403
 # =====================================================================
 _FEATURE_MODULES = (
     ("ai", "core.general.ai.cog"),
-    ("ai_tools", "core.general.ai_tools.cog"),
     ("circulation", "core.general.circulation.cog"),
     ("commentgacha", "core.general.commentgacha.cog"),
     ("d1_test", "core.general.d1_test.cog"),
@@ -134,10 +132,6 @@ async def setup(bot: commands.Bot):
 # =====================================================================
 _LAZY_FEATURE_MODULES = {
     "AICog": "core.general.ai.cog",
-    "AIToolsCog": "core.general.ai_tools.cog",
-    "AIToolsConfirmView": "core.general.ai_tools.cog",
-    "AIToolsParamCompletionView": "core.general.ai_tools.cog",
-    "AIToolsParamModal": "core.general.ai_tools.cog",
     "BALANCE_UPDATE_ATTEMPTS": "core.general.wallet.cog",
     "BOX_ID": "core.general.items.cog",
     "BuyLotteryView": "core.general.circulation.cog",
@@ -162,7 +156,6 @@ _LAZY_FEATURE_MODULES = {
     "DeleteProductView": "core.general.role_shop.cog",
     "FAILURE_MESSAGE": "core.general.imakita.cog",
     "GAME_ID": "core.general.gauge.cog",
-    "GENERIC_FAILURE_MESSAGE": "core.general.ai_tools.cog",
     "GUESS_SECONDS": "core.general.gauge.cog",
     "GamePanelView": "core.general.gauge.cog",
     "GardenCog": "core.general.garden.cog",
@@ -242,10 +235,8 @@ _LAZY_FEATURE_MODULES = {
     "_SESSION_LABELS": "core.general.money_panel.cog",
     "_build_rating_model": "core.general.judgement.cog",
     "_craft_embed": "core.general.workshop.cog",
-    "_enabled": "core.general.ai_tools.cog",
     "_fmt_minutes": "core.general.circulation.cog",
     "_fmt_tokens": "core.general.market.cog",
-    "_is_miq_trigger": "core.general.ai_tools.cog",
     "_item_name": "core.general.circulation.cog",
     "_item_pick_options": "core.general.items.cog",
     "_items_embed": "core.general.items.cog",
@@ -254,17 +245,14 @@ _LAZY_FEATURE_MODULES = {
     "_market_embed": "core.general.market.cog",
     "_mining_embed": "core.general.circulation.cog",
     "_parse_history_decision": "core.general.ai.cog",
-    "_parse_param_input": "core.general.ai_tools.cog",
     "_render_chart": "core.general.market.cog",
     "_reply_without_localization": "core.general.ai.cog",
-    "_resolve_invoker": "core.general.ai_tools.cog",
     "_send_item_pick": "core.general.items.cog",
     "_shop_lines": "core.general.items.cog",
     "_steal_embed": "core.general.circulation.cog",
     "_tier_lines": "core.general.workshop.cog",
     "_with_history": "core.general.ai.cog",
     "_workshop_embed": "core.general.workshop.cog",
-    "ai_tools_router": "core.general.ai_tools.cog",
     "as_panel_v2": "core.general.circulation.cog",
     "circulation_action_failed": "core.general.circulation.cog",
     "coin_embed": "core.general.wallet.cog",
@@ -274,7 +262,6 @@ _LAZY_FEATURE_MODULES = {
     "gauge_panel": "core.general.gauge.cog",
     "guild_locale": "core.general.imakita.cog",
     "item_action_failed": "core.general.items.cog",
-    "logfare": "core.general.ai_tools.cog",
     "market_trade_failed": "core.general.market.cog",
     "render_gauge": "core.general.gauge.cog",
     "shop_embed": "core.general.role_shop.cog",

@@ -134,8 +134,6 @@ COMMAND_META: dict[str, dict] = {
     # ---------------------------------------------------------------- おたのしみ・AI
     "/judge": {"category": "fun"},
     "!ai": {"category": "fun"},
-    "!aitools": {"category": "fun"},
-    "!generate": {"category": "fun"},
     "!mood": {"category": "fun", "summary": "このチャンネルの直近3週間の雰囲気を AI が分析します"},
     "!ggrks": {"category": "fun", "options": {"keyword": "検索する言葉"}},
 
@@ -144,7 +142,6 @@ COMMAND_META: dict[str, dict] = {
               "usage": "!logs [行数] [重要度]", "hidden": True},
     "!usage_stats": {"category": "admin", "summary": "コマンドと機能の利用統計を表示します", "permissions": ["bot_admin"],
                      "usage": "!usage_stats [reset]", "hidden": True},
-    "!sttdebug": {"category": "admin", "summary": "文字起こしのデバッグ情報を表示します", "hidden": True},
     "!check_api": {"category": "admin", "summary": "入っているライブラリの一覧を表示します", "permissions": ["bot_admin"],
                    "hidden": True},
     "!d1ping": {"category": "admin", "summary": "d1 サーバーの応答を確かめ、止まっていれば起動します",

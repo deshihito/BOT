@@ -14,7 +14,7 @@ from aiohttp.abc import AbstractResolver
 from aiohttp.resolver import DefaultResolver
 from bs4 import BeautifulSoup
 
-USER_AGENT = "AGOBOT/1.0 (+https://logfare.ai/docs; web-search)"
+USER_AGENT = "AGOBOT/1.0 (web-search)"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 MAX_QUERY_LENGTH = 300
 MAX_PAGE_CHARS = 7000
