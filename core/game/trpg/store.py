@@ -65,6 +65,15 @@ class CharacterStore:
             self._data[self._key(user_id, character["pack_id"])] = copy.deepcopy(character)
             self._save()
 
+    def delete(self, user_id: int, pack_id: str) -> bool:
+        with self._lock:
+            key = self._key(user_id, pack_id)
+            if key not in self._data:
+                return False
+            del self._data[key]
+            self._save()
+            return True
+
 
 _store: CharacterStore | None = None
 _store_lock = threading.Lock()
