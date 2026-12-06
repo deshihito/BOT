@@ -24,10 +24,10 @@ const nextConfig = {
       { source: "/discord", destination: "https://discord.gg/dCAQzJUaa9", permanent: false },
     ];
   },
-  // TACT-AIM 観戦アクティビティ（独立 Bot の内蔵サーバー :8765）を
-  // /tact-aim の独立パスで公開する中継。ページ・素材・config・スナップ
-  // ショットはすべて HTTP なので rewrites のプロキシで足りる
-  // （クライアントは /snapshot をポーリングし WebSocket は使わない）。
+  // TACT-AIM 観戦アクティビティ・TACT-AI TurboWarp 拡張機能 API（独立 Bot の
+  // 内蔵サーバー :8765）を /tact-aim の独立パスで公開する中継。
+  // ページ・素材・config・スナップショット・拡張機能 JS・非同期ジョブ API は
+  // すべて HTTP なので rewrites のプロキシで足りる。
   // lib/subdomain.ts の 500 障害は自サーバー宛て https rewrite の話で、
   // 別サービスの http://localhost:8765 宛ては TLS を経由しないため対象外。
   async rewrites() {
@@ -50,11 +50,17 @@ const nextConfig = {
       value:
         "frame-ancestors 'self' https://discord.com https://*.discord.com https://*.discordsays.com",
     };
+    const tactAiCors = [
+      { key: "Access-Control-Allow-Origin", value: "*" },
+      { key: "Access-Control-Allow-Methods", value: "GET, POST, OPTIONS" },
+      { key: "Access-Control-Allow-Headers", value: "Content-Type, X-TACT-AI-Key" },
+    ];
     return [
       { source: "/games", headers: [frameAncestors] },
       { source: "/games/:path*", headers: [frameAncestors] },
       { source: "/tact-aim", headers: [frameAncestors] },
       { source: "/tact-aim/:path*", headers: [frameAncestors] },
+      { source: "/tact-aim/tact-ai/:path*", headers: tactAiCors },
     ];
   },
 };
