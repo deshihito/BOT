@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Breadcrumbs from "../Breadcrumbs";
 import CopyUrlButton from "./CopyUrlButton";
 
-const EXTENSION_URL = "https://agobot.app/tact-aim/tact-ai/extension.js";
+const EXTENSION_PATH = "/tact-aim/tact-ai/extension.js";
+const EXTENSION_URL = `https://agobot.app${EXTENSION_PATH}`;
 const TURBOWARP_EDITOR_URL = `https://turbowarp.org/editor?extension=${encodeURIComponent(EXTENSION_URL)}`;
 
 export const metadata: Metadata = {
@@ -26,10 +27,11 @@ export default function TactAiExtensionPage() {
 
       <h2>導入方法</h2>
       <p>
-        以下の URL を TurboWarp の「拡張機能を追加 → カスタム拡張機能 → URL」から読み込んでください。
-        プロジェクト（<code>.sb3</code>）の解析・編集やコスチューム直接追加を使う場合は、
-        カスタム拡張機能ダイアログで<strong>「サンドボックスなしで実行」</strong>にチェックを入れてから読み込んでください
-        （「TurboWarp エディタで開く」リンク経由は TurboWarp の仕様上サンドボックス固定で起動します）。
+        通常（サンドボックス）で使う場合は、以下の URL を TurboWarp の「拡張機能を追加 → カスタム拡張機能 → URL」から読み込むか、
+        下の「TurboWarp エディタで開く（サンドボックス）」ボタンから起動してください。
+        プロジェクト（<code>.sb3</code>）の解析・編集やコスチューム直接追加を使う場合は、TurboWarp の仕様上 URL 読み込みでは非サンドボックスにできないため、
+        下のボタンから <code>tact-ai-extension.js</code> をダウンロードし、カスタム拡張機能ダイアログの
+        <strong>「ファイル」または「テキスト」</strong>タブで<strong>「サンドボックスなしで実行」</strong>にチェックを入れて読み込んでください。
       </p>
       <pre style={{ overflowX: "auto", padding: "10px 12px", borderRadius: 6 }}>
         <code>{EXTENSION_URL}</code>
@@ -37,7 +39,7 @@ export default function TactAiExtensionPage() {
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", margin: "12px 0 20px" }}>
         <CopyUrlButton url={EXTENSION_URL} />
         <a
-          href={EXTENSION_URL}
+          href={EXTENSION_PATH}
           download="tact-ai-extension.js"
           style={{
             padding: "8px 14px",
@@ -72,7 +74,7 @@ export default function TactAiExtensionPage() {
           <strong>通常読み込み（サンドボックス）</strong>: TACT-AI への質問（RAG）、AI コンテンツ生成（テキスト・SVG 文字列取得）、ライブ戦況取得が利用できます。上の「TurboWarp エディタで開く」ボタンからすぐ試せます。
         </li>
         <li>
-          <strong>サンドボックスなしで実行</strong>: カスタム拡張機能ダイアログの「URL」または「ファイル（ダウンロードした <code>tact-ai-extension.js</code>）」から<strong>「サンドボックスなしで実行」</strong>を有効にして読み込むと、開いているプロジェクトの <code>.sb3</code> 直接解析・AI 編集・再適用／ダウンロード、および生成した SVG のコスチューム直接追加が利用できます。
+          <strong>サンドボックスなしで実行</strong>: ダウンロードした <code>tact-ai-extension.js</code> をカスタム拡張機能ダイアログの「ファイル」または「テキスト」タブから<strong>「サンドボックスなしで実行」</strong>を有効にして読み込むと、開いているプロジェクトの <code>.sb3</code> 直接解析・AI 編集・再適用／ダウンロード、および生成した SVG のコスチューム直接追加が利用できます。
         </li>
       </ul>
 
