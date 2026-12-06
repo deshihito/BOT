@@ -25,12 +25,30 @@ export default function TactAiExtensionPage() {
       </p>
 
       <h2>導入方法</h2>
-      <p>以下の URL を TurboWarp の「拡張機能を追加 → カスタム拡張機能 → URL」から読み込んでください。</p>
+      <p>
+        以下の URL を TurboWarp の「拡張機能を追加 → カスタム拡張機能 → URL」から読み込んでください。
+        プロジェクト（<code>.sb3</code>）の解析・編集やコスチューム直接追加を使う場合は、
+        カスタム拡張機能ダイアログで<strong>「サンドボックスなしで実行」</strong>にチェックを入れてから読み込んでください
+        （「TurboWarp エディタで開く」リンク経由は TurboWarp の仕様上サンドボックス固定で起動します）。
+      </p>
       <pre style={{ overflowX: "auto", padding: "10px 12px", borderRadius: 6 }}>
         <code>{EXTENSION_URL}</code>
       </pre>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", margin: "12px 0 20px" }}>
         <CopyUrlButton url={EXTENSION_URL} />
+        <a
+          href={EXTENSION_URL}
+          download="tact-ai-extension.js"
+          style={{
+            padding: "8px 14px",
+            borderRadius: 6,
+            border: "1px solid currentColor",
+            textDecoration: "none",
+            fontWeight: 600,
+          }}
+        >
+          拡張機能 JS をダウンロード
+        </a>
         <a
           href={TURBOWARP_EDITOR_URL}
           target="_blank"
@@ -44,17 +62,17 @@ export default function TactAiExtensionPage() {
             fontWeight: 600,
           }}
         >
-          TurboWarp エディタで開く
+          TurboWarp エディタで開く（サンドボックス）
         </a>
       </div>
 
       <h2>サンドボックス / 非サンドボックスの違い</h2>
       <ul>
         <li>
-          <strong>通常読み込み（サンドボックス）</strong>: TACT-AI への質問（RAG）、AI コンテンツ生成（テキスト・SVG 文字列取得）、ライブ戦況取得が利用できます。
+          <strong>通常読み込み（サンドボックス）</strong>: TACT-AI への質問（RAG）、AI コンテンツ生成（テキスト・SVG 文字列取得）、ライブ戦況取得が利用できます。上の「TurboWarp エディタで開く」ボタンからすぐ試せます。
         </li>
         <li>
-          <strong>サンドボックスなしで実行</strong>: 上記に加えて、開いているプロジェクトの <code>.sb3</code> 直接解析・AI 編集・再適用／ダウンロード、および生成した SVG のコスチューム直接追加が利用できます。
+          <strong>サンドボックスなしで実行</strong>: カスタム拡張機能ダイアログの「URL」または「ファイル（ダウンロードした <code>tact-ai-extension.js</code>）」から<strong>「サンドボックスなしで実行」</strong>を有効にして読み込むと、開いているプロジェクトの <code>.sb3</code> 直接解析・AI 編集・再適用／ダウンロード、および生成した SVG のコスチューム直接追加が利用できます。
         </li>
       </ul>
 
