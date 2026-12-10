@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { COMMAND_GUIDES } from "@/lib/command-guides";
+import { COMMAND_GUIDES, GAME_COUNT, TOTAL_FUNCTIONS } from "@/lib/command-guides";
 import { isBotApiConfigured, kvList } from "@/lib/bot-api";
 import { GUILD_REGISTRY_NAMESPACE } from "@/lib/dashboard";
 import { InviteButton } from "./InviteCta";
@@ -39,23 +39,18 @@ const HOME_JSON_LD = {
   operatingSystem: "Discord",
   inLanguage: "ja",
   description:
-    "ゲーム47種・音楽とVC・コイン経済・サーバー運営・AIまで、243の機能を6つのスラッシュコマンドに集約した多機能Discordボット。",
+    `ゲーム${GAME_COUNT}種・音楽とVC・コイン経済・サーバー運営・AIまで、${TOTAL_FUNCTIONS}の機能を6つのスラッシュコマンドに集約した多機能Discordボット。`,
   offers: { "@type": "Offer", price: "0", priceCurrency: "JPY" },
 };
 
 export default async function Home() {
   const stats = await loadLiveStats();
   return (
-    <div className="home-bg">
+    <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(HOME_JSON_LD) }}
       />
-      <div className="home-drift" aria-hidden="true">
-        <span className="drift-a" />
-        <span className="drift-b" />
-        <span className="drift-c" />
-      </div>
       <section className="home-hero">
         <img src="/img/nomal.png" alt="AGOBOT" />
         <div>
@@ -93,6 +88,6 @@ export default async function Home() {
           src="/video/intro.mp4"
         />
       </section>
-    </div>
+    </>
   );
 }
