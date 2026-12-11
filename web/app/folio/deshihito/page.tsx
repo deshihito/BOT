@@ -12,17 +12,30 @@ import PortfolioClient from "./PortfolioClient";
 // 削除して純粋な縦スクロールへ変更。本文は本人の確定原稿のみ。
 // ============================================================
 
+// 埋め込み（OGP）はAGO共通仕様から外す：平文は「プロフィール」のみ、
+// 画像は本人のアイコン。ルートlayoutの共通description/og:imageを継承しない。
 export const metadata: Metadata = {
   title: { absolute: "deshihito / lunamOOn" },
+  description: "プロフィール",
+  keywords: [],
   alternates: { canonical: "/folio/deshihito" },
+  icons: { icon: "/folio/deshihito/icon.jpg" },
   openGraph: {
     type: "website",
     url: "/folio/deshihito",
     siteName: "deshihito",
     title: "deshihito / lunamOOn",
-    images: [],
+    description: "プロフィール",
+    images: [
+      { url: "/folio/deshihito/icon.jpg", width: 1024, height: 1024, alt: "deshihito" },
+    ],
   },
-  twitter: { card: "summary", title: "deshihito / lunamOOn", images: [] },
+  twitter: {
+    card: "summary",
+    title: "deshihito / lunamOOn",
+    description: "プロフィール",
+    images: ["/folio/deshihito/icon.jpg"],
+  },
 };
 
 // globals.css の要素セレクタ（main の中央寄せカラム等）がこのページにも
