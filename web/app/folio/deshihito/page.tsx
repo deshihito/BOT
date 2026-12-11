@@ -29,6 +29,18 @@ export const metadata: Metadata = {
   icons: { icon: MOON_ICON },
 };
 
+// globals.css の要素セレクタ（main の中央寄せカラム等）がこのページにも
+// 効いてしまうため、:has() でこのページ表示時だけ打ち消す。
+const GLOBAL_CSS = `
+body:has(.folio-dh){background:#eef4f6;overscroll-behavior:none}
+main:has(.folio-dh){max-width:none;min-height:0;margin:0;padding:0}
+`;
+
 export default function DeshihitoFolioPage() {
-  return <PortfolioClient />;
+  return (
+    <>
+      <style>{GLOBAL_CSS}</style>
+      <PortfolioClient />
+    </>
+  );
 }
