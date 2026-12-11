@@ -1,14 +1,6 @@
 /* deshihito ポートフォリオ：淡い氷銀〜薄青緑、濃色面なし。
    globals.css の打ち消しは CSS Modules の pure 制約のため page.tsx 側。 */
 .stage {
-  position: fixed;
-  inset: 0;
-  height: 100dvh;
-  overflow: hidden;
-  touch-action: none;
-  overscroll-behavior: none;
-  user-select: none;
-  -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
   color: #3d4c5c;
   font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP",
@@ -20,7 +12,6 @@
 }
 .stage * {
   box-sizing: border-box;
-  touch-action: none;
 }
 .stage a {
   color: inherit;
@@ -33,19 +24,16 @@
 }
 
 .panel {
-  position: absolute;
-  inset: 0;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   padding: 8dvh 9vw;
-  z-index: 1;
-  will-change: opacity, transform, filter;
 }
 .inner {
   width: min(880px, 100%);
 }
 .homeInner {
-  width: min(640px, 72vw);
+  width: min(640px, 100%);
 }
 
 .avatar {
@@ -230,30 +218,6 @@
   border-bottom: 1px solid rgba(125, 160, 175, 0.24);
 }
 
-.wash {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 175vmax;
-  height: 175vmax;
-  border-radius: 50%;
-  z-index: 2;
-  pointer-events: none;
-  background:
-    radial-gradient(circle, rgba(252, 254, 254, 0.98) 0%, rgba(226, 241, 244, 0.96) 42%, rgba(196, 225, 233, 0.92) 72%, rgba(196, 225, 233, 0) 100%);
-  will-change: transform, opacity;
-}
-.moon {
-  position: absolute;
-  z-index: 3;
-  transform: translate(-50%, -50%);
-  border-radius: 18%;
-  object-fit: cover;
-  pointer-events: none;
-  box-shadow: 0 24px 70px rgba(91, 130, 150, 0.28);
-  will-change: left, top, width, height;
-}
-
 @media (max-width: 640px) {
   .panel {
     padding: 9dvh 8vw;
@@ -270,9 +234,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel,
-  .wash,
-  .moon,
   .reel {
     transition: none !important;
     animation: none !important;
