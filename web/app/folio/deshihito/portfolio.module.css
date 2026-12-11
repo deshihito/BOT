@@ -1,16 +1,5 @@
 /* deshihito ポートフォリオ：淡い氷銀〜薄青緑、濃色面なし。
-   globals.css の要素セレクタはこのページ表示時だけ打ち消す。 */
-:global(body:has(.folio-dh)) {
-  background: #eef4f6;
-  overscroll-behavior: none;
-}
-:global(main:has(.folio-dh)) {
-  max-width: none;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-}
-
+   globals.css の打ち消しは CSS Modules の pure 制約のため page.tsx 側。 */
 .stage {
   position: fixed;
   inset: 0;
