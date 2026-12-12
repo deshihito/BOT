@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
 import PortfolioClient from "./PortfolioClient";
 
+// フォント：全体は Shippori Mincho B1、「Your moon」は Cormorant Garamond
+// イタリック、Works セクションのみ Zen Kaku Gothic New。
+// ビルド時取得（next/font）に依存しないよう Google Fonts を実行時読み込み。
+const FONT_CSS =
+  "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,300;1,400&family=Shippori+Mincho+B1:wght@400;500&family=Zen+Kaku+Gothic+New:wght@300;400;500&display=swap";
+
 // ============================================================
 // ポートフォリオ枠: deshihito の割り当てファイル（1人1ファイル）
 // ------------------------------------------------------------
@@ -48,6 +54,9 @@ main:has(.folio-dh){max-width:none;min-height:0;margin:0;padding:0}
 export default function DeshihitoFolioPage() {
   return (
     <>
+      <link rel="preconnect" href="https://fonts.googleapis.com" />
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      <link rel="stylesheet" href={FONT_CSS} />
       <style>{GLOBAL_CSS}</style>
       <PortfolioClient />
     </>

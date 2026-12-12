@@ -65,12 +65,13 @@ function Odometer({ value, runId, reduced }: { value: string; runId: number; red
   );
 }
 
+// リンク付きを上側に置く
 const PRODUCTS: { name: string; href?: string }[] = [
   { name: "AGOBOT", href: "https://github.com/deshihito/AGOBOT" },
+  { name: "Fatrag", href: "https://github.com/deshihito/fatrag" },
   { name: "Lunati V1" },
   { name: "TYPETA" },
   { name: "Babelea" },
-  { name: "Fatrag", href: "https://github.com/deshihito/fatrag" },
   { name: "Neveremem" },
   { name: "any AI skills" },
 ];
@@ -137,7 +138,7 @@ export default function PortfolioClient() {
       </section>
 
       {/* Works */}
-      <section className={styles.panel} ref={worksRef}>
+      <section className={`${styles.panel} ${styles.works}`} ref={worksRef}>
         <div className={styles.inner}>
           <h2 className={styles.heading}>Works</h2>
           <a
