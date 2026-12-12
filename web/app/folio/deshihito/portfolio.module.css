@@ -3,8 +3,8 @@
 .stage {
   -webkit-tap-highlight-color: transparent;
   color: #3d4c5c;
-  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP",
-    system-ui, sans-serif;
+  font-family: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho",
+    serif;
   background:
     radial-gradient(120vmax 90vmax at 82% 8%, rgba(186, 224, 230, 0.55), transparent 60%),
     radial-gradient(100vmax 80vmax at 8% 92%, rgba(205, 226, 238, 0.5), transparent 60%),
@@ -53,6 +53,8 @@
   color: #33465a;
 }
 .catch {
+  font-family: "Cormorant Garamond", "Shippori Mincho B1", serif;
+  font-style: italic;
   margin: 14px 0 0;
   font-size: clamp(17px, 2.6vmin, 24px);
   font-weight: 300;
@@ -97,6 +99,11 @@
   color: #87a3b1;
 }
 
+/* Works セクションのみゴシック */
+.works {
+  font-family: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN",
+    "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+}
 .workRow {
   display: block;
   padding: 3.2dvh 0;
