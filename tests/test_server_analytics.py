@@ -27,9 +27,15 @@ from core.support.server_analytics.cog import (  # noqa: E402
 )
 
 JST = timezone(timedelta(hours=9))
-# 2026-11-09 は月曜日。JST 19:00 = UTC 10:00。
-MON_19_JST = datetime(2026, 11, 9, 10, 0, tzinfo=timezone.utc)
-TUE_00_JST = datetime(2026, 11, 9, 15, 30, tzinfo=timezone.utc)  # JST 11/10 0:30
+# 直近の月曜日 JST 19:00（= UTC 10:00）を基準にする。固定日付だと
+# RETENTION_DAYS（35日）を過ぎた時点で flush の pruning に消されて落ちる。
+_today_jst = datetime.now(JST).date()
+_monday = _today_jst - timedelta(days=_today_jst.weekday())
+MON_19_JST = datetime(_monday.year, _monday.month, _monday.day,
+                      10, 0, tzinfo=timezone.utc)
+TUE_00_JST = MON_19_JST + timedelta(hours=5, minutes=30)  # JST 翌日 0:30
+MON_KEY = _monday.isoformat()
+TUE_KEY = (_monday + timedelta(days=1)).isoformat()
 
 
 def make_user(user_id, bot=False):
@@ -78,7 +84,7 @@ class StoreRecordTest(unittest.TestCase):
         self.store.record_message(1, 10, [], ["🎉", "🎉"], now=MON_19_JST)
         self.store.record_message(1, 20, [10], [], now=MON_19_JST)
         snapshot = self.store.guild_snapshot(1)
-        day = snapshot["days"]["2026-11-09"]
+        day = snapshot["days"][MON_KEY]
         self.assertEqual(day["messages"], 3)
         self.assertEqual(day["users"], {10: 2, 20: 1})
         self.assertEqual(day["mentioned"], {20: 1, 10: 1})
@@ -90,9 +96,9 @@ class StoreRecordTest(unittest.TestCase):
         self.store.record_message(1, 10, [], [], now=MON_19_JST)
         self.store.record_message(1, 10, [], [], now=TUE_00_JST)
         snapshot = self.store.guild_snapshot(1)
-        self.assertEqual(snapshot["days"]["2026-11-09"]["messages"], 1)
-        self.assertEqual(snapshot["days"]["2026-11-10"]["messages"], 1)
-        self.assertEqual(snapshot["days"]["2026-11-10"]["hours"][0], 1)
+        self.assertEqual(snapshot["days"][MON_KEY]["messages"], 1)
+        self.assertEqual(snapshot["days"][TUE_KEY]["messages"], 1)
+        self.assertEqual(snapshot["days"][TUE_KEY]["hours"][0], 1)
 
     def test_reaction_join_vc(self):
         self.store.record_reaction(1, 10, now=MON_19_JST)
@@ -100,7 +106,7 @@ class StoreRecordTest(unittest.TestCase):
         self.store.record_member_join(1, now=MON_19_JST)
         self.store.record_vc_seconds(1, 10, 3600, now=MON_19_JST)
         self.store.record_vc_seconds(1, 10, 0, now=MON_19_JST)
-        day = self.store.guild_snapshot(1)["days"]["2026-11-09"]
+        day = self.store.guild_snapshot(1)["days"][MON_KEY]
         self.assertEqual(day["reacted"], {10: 2})
         self.assertEqual(day["new_members"], 1)
         self.assertEqual(day["vc_seconds"], {10: 3600})
@@ -112,14 +118,14 @@ class StoreRecordTest(unittest.TestCase):
         snapshot = self.store.guild_snapshot(1)
         old_key = old.astimezone(JST).date().isoformat()
         self.assertNotIn(old_key, snapshot["days"])
-        self.assertIn("2026-11-09", snapshot["days"])
+        self.assertIn(MON_KEY, snapshot["days"])
 
     def test_flush_roundtrip(self):
         self.store.record_message(1, 10, [20], ["👍"], now=MON_19_JST)
         self.store.flush()
         reloaded = sa_store.ServerAnalyticsStore(self.store._path)
         snapshot = reloaded.guild_snapshot(1)
-        self.assertEqual(snapshot["days"]["2026-11-09"]["messages"], 1)
+        self.assertEqual(snapshot["days"][MON_KEY]["messages"], 1)
         self.assertTrue(snapshot["started_at"])
 
     def test_enabled_toggle_default_on(self):
@@ -299,7 +305,7 @@ class CogCollectionTest(unittest.IsolatedAsyncioTestCase):
     async def test_message_recorded_when_enabled(self):
         await self._run_message(make_message(
             mentions=[make_user(20)], content="やった 🎉"))
-        day = self.store.guild_snapshot(1)["days"]["2026-11-09"]
+        day = self.store.guild_snapshot(1)["days"][MON_KEY]
         self.assertEqual(day["messages"], 1)
         self.assertEqual(day["mentioned"], {20: 1})
         self.assertEqual(day["emojis"], {"🎉": 1})
@@ -309,7 +315,7 @@ class CogCollectionTest(unittest.IsolatedAsyncioTestCase):
         await self._run_message_raw(make_message(), None)
         self.assertTrue(self.store.has_data(1))
         await self._run_message_raw(make_message(), {})
-        day = self.store.guild_snapshot(1)["days"]["2026-11-09"]
+        day = self.store.guild_snapshot(1)["days"][MON_KEY]
         self.assertEqual(day["messages"], 2)
 
     async def test_message_skipped_when_disabled(self):
