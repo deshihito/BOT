@@ -22,13 +22,9 @@ export interface WorldEventDef {
 /** 期間ダンジョンの予約入口座標（通常の入口生成では出ない番地）。 */
 export const EVENT_DUNGEON_ENTRANCE = { x: -9999, y: -9999 };
 
+// 星屑祭り（seasonal、表示のみ）は 2026-12-20 ユーザー決定で表示停止し
+// 定義ごと外した。期間ダンジョンの星屑の遺跡だけを残す。
 export const WORLD_EVENTS: readonly WorldEventDef[] = [
-  {
-    id: "stardust_festival",
-    name: "星屑祭り",
-    kind: "seasonal",
-    startMonth: 12, startDay: 20, endMonth: 1, endDay: 5,
-  },
   {
     id: "stardust_ruins",
     name: "星屑の遺跡",

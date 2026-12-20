@@ -61,7 +61,7 @@ const E = await loadBundle(
 const utc = (y, m, d) => Date.UTC(y, m - 1, d, 12, 0, 0);
 
 test("events: year-wrapping window (Dec 20 - Jan 5)", () => {
-  const def = E.WORLD_EVENTS.find((e) => e.id === "stardust_festival");
+  const def = E.WORLD_EVENTS.find((e) => e.id === "stardust_ruins");
   assert.equal(E.isEventActive(def, utc(2026, 12, 19)), false);
   assert.equal(E.isEventActive(def, utc(2026, 12, 20)), true);
   assert.equal(E.isEventActive(def, utc(2026, 12, 31)), true);
@@ -76,7 +76,9 @@ test("events: year-wrapping window (Dec 20 - Jan 5)", () => {
 test("events: limited dungeon follows the same window; entrance is reserved", () => {
   assert.ok(E.activeLimitedDungeon(utc(2026, 12, 25)));
   assert.equal(E.activeLimitedDungeon(utc(2026, 3, 1)), null);
-  assert.equal(E.activeEvents(utc(2026, 12, 25)).length, 2);
+  // 星屑祭りは表示停止（2026-12-20 ユーザー決定）で定義ごと外れている。
+  assert.equal(E.WORLD_EVENTS.some((e) => e.id === "stardust_festival"), false);
+  assert.deepEqual(E.activeEvents(utc(2026, 12, 25)).map((e) => e.id), ["stardust_ruins"]);
   assert.equal(E.isEventDungeonEntrance(E.EVENT_DUNGEON_ENTRANCE.x, E.EVENT_DUNGEON_ENTRANCE.y), true);
   assert.equal(E.isEventDungeonEntrance(0, 0), false);
 });
