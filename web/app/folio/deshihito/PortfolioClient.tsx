@@ -65,14 +65,16 @@ function Odometer({ value, runId, reduced }: { value: string; runId: number; red
   );
 }
 
-// リンク付きを上側に置く
+// リンク付きを上側に置く（公開リポジトリがあるものだけリンクする）
 const PRODUCTS: { name: string; href?: string }[] = [
   { name: "AGOBOT", href: "https://github.com/deshihito/AGOBOT" },
   { name: "Fatrag", href: "https://github.com/deshihito/fatrag" },
+  { name: "Babelea", href: "https://github.com/Babelea/Babelea" },
+  { name: "Neveremem", href: "https://github.com/deshihito/neveremem" },
+  { name: "Lunasense", href: "https://github.com/deshihito/Lunasense" },
+  { name: "Mugen", href: "https://github.com/deshihito/Mugen" },
   { name: "Lunati V1" },
   { name: "TYPETA" },
-  { name: "Babelea" },
-  { name: "Neveremem" },
   { name: "any AI skills" },
 ];
 
